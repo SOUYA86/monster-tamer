@@ -45,7 +45,9 @@ export interface Hit {
 export interface Step {
   text: string[];
   actor?: Battler;
-  fx?: 'blow' | 'magic' | 'heal' | 'buff' | 'status' | 'scout' | 'run' | 'item' | 'defend' | 'none';
+  fx?: 'blow' | 'magic' | 'heal' | 'buff' | 'status' | 'scoutShow' | 'scoutBeat' | 'scoutJoin' | 'scoutFail' | 'run' | 'item' | 'defend' | 'none';
+  // A scout's three heartbeats: how many of them it got through (all three: it joins).
+  beats?: number;
   revived?: Battler;
   element?: Element;
   skill?: string;
@@ -769,14 +771,23 @@ export class Battle {
     const worn = 1 - target.data.hp / target.stats.hp;
     const charm = this.alive('ally').some((b) => b.traits.has('charisma')) ? 1.3 : 1;
     const p = Math.max(0.03, Math.min(0.95, (power / (target.stats.hp * 1.4)) * (0.5 + worn) / rank * this.lure * charm));
-    steps.push({ text: [`${this.label(target)}を スカウトした！`, 'なかまたちが 力を見せつける！'], fx: 'scout', hits: [{ target, amount: 0 }] });
-    if (Math.random() < p) {
+    // The chance is cut into three heartbeats, each passed with its cube root: all three passed is the same chance as
+    // before, and where it falls short shows how near it came.
+    const label = this.label(target);
+    const q = Math.cbrt(p);
+    let beats = 0;
+    while (beats < 3 && Math.random() < q) beats++;
+    const mood = p >= 0.6 ? 'こちらに 興味しんしんだ！' : p >= 0.3 ? 'こちらの 様子を うかがっている…' : p >= 0.12 ? 'まだ 警戒しているようだ…' : 'まるで 相手にしていない…';
+    steps.push({ text: [`${label}を スカウトした！`, 'なかまたちが 力を見せつける！'], fx: 'scoutShow', hits: [{ target, amount: 0 }] });
+    steps.push({ text: [`${label}は ${mood}`], fx: 'scoutBeat', beats, hits: [{ target, amount: 0 }] });
+    if (beats === 3) {
       this.scouted = target.data;
       target.data.hp = Math.max(1, target.data.hp);
-      steps.push({ text: [`なんと ${target.data.name}が おきあがり`, 'なかまに なりたそうに こちらをみている！'], fx: 'scout', hits: [{ target, amount: 0 }] });
+      steps.push({ text: [`${target.data.name}は こころを ひらいた！`, 'うれしそうに こちらへ かけよってくる！'], fx: 'scoutJoin', hits: [{ target, amount: 0 }] });
       return { steps, outcome: 'scouted' };
     }
-    steps.push({ text: [`しかし ${this.label(target)}は 気が のらないようだ…`], fx: 'none' });
+    const miss = beats === 2 ? `${label}は 少し まよったが…` : '';
+    steps.push({ text: [miss || `${label}は ぷいっと 目を そらした…`, ...(miss ? ['ぷいっと 目を そらした…'] : [])], fx: 'scoutFail', hits: [{ target, amount: 0 }] });
     return { steps, outcome: 'none' };
   }
 

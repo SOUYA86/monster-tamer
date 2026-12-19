@@ -952,6 +952,6 @@ void title();
 // For checking the game from the console.
 (window as unknown as { __dbg: () => unknown }).__dbg = () => ({ scene, busy, ui: uiBusy(), held: [...held], player, place: st?.place });
 (window as unknown as { __sound: unknown }).__sound = sound;
-(window as unknown as { __fight: () => unknown }).__fight = () => (map?.area && !busy ? wildBattle(map.area) : 'not in an area');
+(window as unknown as { __fight: () => unknown }).__fight = () => (!busy ? wildBattle(map?.area ?? AREAS[0]) : 'busy');
 (window as unknown as { __breed: () => unknown }).__breed = () => (st && !busy ? breeder() : 'busy');
 (window as unknown as { __give: (id: string, lv: number) => unknown }).__give = (id: string, lv: number) => st && addMonster(st, createMonster(id, lv));
