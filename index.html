@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#101018" />
+    <title>まもの使いの旅（試作）</title>
+    <script type="module" crossorigin src="./assets/index-Dz1j9SbN.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-729fzIk1.css">
+  </head>
+  <body>
+    <div id="app">
+      <div id="screen">
+        <canvas id="game-canvas"></canvas>
+        <div id="ui"></div>
+        <button id="mute" type="button">音ON</button>
+      </div>
+      <div id="pad">
+        <div class="dpad">
+          <button data-k="up" class="up">▲</button>
+          <button data-k="left" class="left">◀</button>
+          <button data-k="right" class="right">▶</button>
+          <button data-k="down" class="down">▼</button>
+        </div>
+        <div class="ab">
+          <button data-k="back" class="b">X<small>もどる</small></button>
+          <button data-k="ok" class="a">Z<small>決定</small></button>
+        </div>
+      </div>
+      <p id="help">移動: 矢印キー / WASD　決定・調べる: Z・Enter　もどる・メニュー: X・Esc</p>
+    </div>
+  </body>
+</html>
