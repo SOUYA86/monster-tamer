@@ -2,7 +2,7 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#101018" />
     <title>まもの使いの旅（試作）</title>
   </head>
@@ -14,15 +14,16 @@
         <button id="mute" type="button">音ON</button>
       </div>
       <div id="pad">
-        <div class="dpad">
-          <button data-k="up" class="up">▲</button>
-          <button data-k="left" class="left">◀</button>
-          <button data-k="right" class="right">▶</button>
-          <button data-k="down" class="down">▼</button>
+        <div class="dpad" aria-label="十字キー">
+          <span data-k="up" class="up">▲</span>
+          <span data-k="left" class="left">◀</span>
+          <span class="hub"></span>
+          <span data-k="right" class="right">▶</span>
+          <span data-k="down" class="down">▼</span>
         </div>
         <div class="ab">
-          <button data-k="back" class="b">X<small>もどる</small></button>
-          <button data-k="ok" class="a">Z<small>決定</small></button>
+          <button data-k="back" class="b" type="button"><b>B</b><small>もどる<br />メニュー</small></button>
+          <button data-k="ok" class="a" type="button"><b>A</b><small>決定</small></button>
         </div>
       </div>
       <p id="help">移動: 矢印キー / WASD　決定・調べる: Z・Enter　もどる・メニュー: X・Esc</p>
