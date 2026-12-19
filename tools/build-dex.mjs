@@ -1,0 +1,14 @@
+// Builds the list pages from the game's data: tools/dex.html (monsters) and tools/skills.html (skills).
+// node tools/build-dex.mjs
+import { execSync } from 'node:child_process';
+import { readFileSync, writeFileSync, rmSync } from 'node:fs';
+
+for (const name of ['dex', 'skills']) {
+  const tmp = `tools/.${name}.bundle.js`;
+  execSync(`npx rolldown tools/${name}.ts --format iife --minify -o ${tmp}`, { stdio: 'inherit' });
+  const js = readFileSync(tmp, 'utf8').replace(/<\/script/gi, '<\\/script');
+  rmSync(tmp);
+  const html = readFileSync(`tools/${name}.template.html`, 'utf8').replace('<script>/*DEX*/</script>', () => `<script>${js}</script>`);
+  writeFileSync(`tools/${name}.html`, html);
+  console.log(`tools/${name}.html ${(html.length / 1024).toFixed(0)} KB`);
+}

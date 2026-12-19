@@ -1,0 +1,158 @@
+// The monster list page (tools/dex.html): built from the game's own data and voxel models.
+// Bundled by tools/build-dex.mjs into one inline script; not part of the game.
+import { AREAS, ELEMENT_NAME, FAMILY_NAME, FAMILY_RECIPES, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, TRAITS, TRAIT_EVOLVE, VARIANTS, KIT_MAX, LEARN, STAT_NAME as LSTAT, resistOf, speciesSet, type Element, type Family, type Species } from '../src/game/data';
+import { getSprite } from '../src/engine/Sprite';
+
+const EL: Record<Element, string> = ELEMENT_NAME;
+const STAT_KEYS = ['hp', 'mp', 'atk', 'def', 'agi', 'wis'] as const;
+const STAT_NAME = { hp: 'HP', mp: 'MP', atk: '攻撃', def: '守備', agi: '素早さ', wis: '賢さ' };
+const VAR = Object.fromEntries(VARIANTS.map((v) => [v.id, v]));
+const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const no = new Map(SPECIES.map((sp, i) => [sp.id, i + 1]));
+const max = Object.fromEntries(STAT_KEYS.map((k) => [k, Math.max(...SPECIES.map((s) => s.base[k]))])) as Record<(typeof STAT_KEYS)[number], number>;
+
+// Where each species is met.
+const where = new Map<string, string[]>();
+const addWhere = (id: string, t: string) => where.set(id, [...(where.get(id) ?? []), t]);
+for (const a of AREAS) {
+  for (const [id] of a.encounters) addWhere(id, a.name);
+  addWhere(a.boss.species, `${a.name}のぬし`);
+  for (const [id] of a.boss.minions) addWhere(id, `${a.name}（ぬしの おとも）`);
+}
+for (const [k, v] of where) where.set(k, [...new Set(v)]);
+
+const famName = (f: Family) => FAMILY_NAME[f];
+function howToBreed(sp: Species): string[] {
+  const out: string[] = [];
+  for (const [p, q, c] of SPECIES_RECIPES) if (c === sp.id) out.push(`${SPECIES_BY_ID[p].name} × ${SPECIES_BY_ID[q].name}`);
+  for (const [p, q, c] of FAMILY_RECIPES) if (c === sp.id) out.push(`${famName(p)} × ${famName(q)}`);
+  if (sp.variant && sp.parent) {
+    const v = VAR[sp.variant];
+    out.push(`${SPECIES_BY_ID[sp.parent].name}（血統）× ${v.label}の変種なら どれでも`);
+    out.push(`${v.label}の変種（血統）の配合で 子が${SPECIES_BY_ID[sp.parent].name}になるとき`);
+  }
+  return out;
+}
+
+const elems = (sp: Species) => {
+  const r = resistOf(sp);
+  return [r.weak && r.weak !== 'none' ? `<span class="weak">弱 ${EL[r.weak]}</span>` : '', ...Object.entries(r.el).map(([e, l]) => `<span class="res">${l === 'null' ? '無' : '耐'} ${EL[e as Element]}</span>`), r.noPoison ? '<span class="res">毒無効</span>' : '', r.noSleep ? '<span class="res">眠り無効</span>' : ''].join('');
+};
+const stars = (r: number) => '★'.repeat(r) + '<i>' + '★'.repeat(5 - r) + '</i>';
+const light = (hex: string) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) > 110; };
+const tag = (sp: Species) => (sp.variant ? `<span class="vt" style="--vc:${VAR[sp.variant].color};color:${light(VAR[sp.variant].color) ? '#000' : '#fff'}">${VAR[sp.variant].label}</span>` : '<span class="vt base">原種</span>');
+
+function paint(c: HTMLCanvasElement, sp: Species): void {
+  const s = getSprite(sp.model, sp.color, { dx: 1, dy: 1 }, { kind: 'still' }, sp.tints, sp.variant);
+  if (!s) return;
+  c.width = s.width;
+  c.height = s.height;
+  c.getContext('2d')!.drawImage(s, 0, 0);
+  const k = Math.min(1.35, sp.scale ?? 1);
+  c.style.setProperty('--k', String(k));
+}
+
+// --- the list ------------------------------------------------------------------------------
+{
+  const fam = $<HTMLSelectElement>('fam');
+  fam.innerHTML += (Object.keys(FAMILY_NAME) as Family[]).map((f) => `<option value="${f}">${famName(f)}</option>`).join('');
+  const vsel = $<HTMLSelectElement>('var');
+  vsel.innerHTML += `<option value="base">原種のみ</option>` + VARIANTS.map((v) => `<option value="${v.id}">${v.label}（${v.prefix}〜）</option>`).join('');
+  $('total').textContent = String(SPECIES.length);
+  $('nbase').textContent = String(SPECIES.filter((s) => !s.variant).length);
+  $('nvar').textContent = String(SPECIES.filter((s) => s.variant).length);
+
+  // The hero: a row of originals, one of each family and more.
+  const hero = $('hero');
+  const showcase = ['tenryu', 'washijishi', 'kabochan', 'shinigami', 'tsumiking', 'majorin', 'umibouzu', 'kibatora', 'nijiiron', 'kappappa', 'barahime', 'tsubasaryu', 'yumebaku', 'kuwagatan'].map((id) => SPECIES_BY_ID[id]);
+  hero.innerHTML = showcase.map((sp) => `<figure><canvas data-id="${sp.id}"></canvas><figcaption>${esc(sp.name)}</figcaption></figure>`).join('');
+  hero.querySelectorAll('canvas').forEach((c) => paint(c, SPECIES_BY_ID[c.dataset.id!]));
+
+  const grid = $('grid');
+  const io = new IntersectionObserver((ents) => {
+    for (const e of ents) if (e.isIntersecting) {
+      const c = e.target as HTMLCanvasElement;
+      paint(c, SPECIES_BY_ID[c.dataset.id!]);
+      io.unobserve(c);
+    }
+  }, { rootMargin: '300px' });
+
+  const render = () => {
+    const q = $<HTMLInputElement>('q').value.trim();
+    const f = fam.value, v = vsel.value, r = $<HTMLSelectElement>('rank').value, sort = $<HTMLSelectElement>('sort').value;
+    let list = SPECIES.filter((sp) =>
+      (!q || sp.name.includes(q) || (sp.parent && SPECIES_BY_ID[sp.parent].name.includes(q)) || sp.skills.some(([, id]) => SKILLS[id].name.includes(q))) &&
+      (!f || sp.family === f) &&
+      (!v || (v === 'base' ? !sp.variant : sp.variant === v)) &&
+      (!r || sp.rank === +r));
+    if (sort !== 'no') list = [...list].sort((a, b) => (sort === 'rank' ? b.rank - a.rank : b.base[sort as 'hp'] - a.base[sort as 'hp']) || no.get(a.id)! - no.get(b.id)!);
+    $('count').textContent = String(list.length);
+    grid.innerHTML = list.length
+      ? list.map((sp) => `<button class="card" data-id="${sp.id}"><span class="no">No.${no.get(sp.id)}</span><canvas data-id="${sp.id}"></canvas><b>${esc(sp.name)}</b><span class="st">${stars(sp.rank)}</span><span class="meta">${famName(sp.family)} ${tag(sp)}</span></button>`).join('')
+      : '<p class="empty">条件に あう モンスターは いません。</p>';
+    grid.querySelectorAll('canvas').forEach((c) => io.observe(c));
+  };
+  for (const id of ['q', 'fam', 'var', 'rank', 'sort']) $(id).addEventListener('input', render);
+  $('reset').addEventListener('click', () => {
+    $<HTMLInputElement>('q').value = '';
+    for (const id of ['fam', 'var', 'rank']) $<HTMLSelectElement>(id).value = '';
+    $<HTMLSelectElement>('sort').value = 'no';
+    render();
+  });
+  render();
+
+  // --- the detail -------------------------------------------------------------------------
+  const dlg = $<HTMLDialogElement>('dlg');
+  const open = (id: string) => {
+    const sp = SPECIES_BY_ID[id];
+    const forms = SPECIES.filter((s) => s.id !== sp.id && (s.parent === (sp.parent ?? sp.id) || s.id === sp.parent));
+    $('dbody').innerHTML = `
+      <div class="dtop">
+        <canvas id="dspr"></canvas>
+        <div>
+          <span class="no">No.${no.get(sp.id)}</span>
+          <h2>${esc(sp.name)}</h2>
+          <p class="st">${stars(sp.rank)}</p>
+          <p class="meta">${famName(sp.family)} ${tag(sp)} ${elems(sp)}</p>
+        </div>
+      </div>
+      <p class="desc">${esc(sp.desc)}</p>
+      <h3>Lv1の 能力</h3>
+      <div class="bars">${STAT_KEYS.map((k) => `<span>${STAT_NAME[k]}</span><div><i style="width:${(sp.base[k] / max[k]) * 100}%"></i></div><b>${sp.base[k]}</b>`).join('')}</div>
+      <h3>おぼえる とくぎ・体質</h3>
+      <p class="hint">レベルか 能力の値の どちらかが とどくと おぼえます（レベル2から）。持てるのは あわせて ${KIT_MAX}つまで。</p>
+      <ul class="sk">${speciesSet(sp).map((id, i) => {
+        const r = LEARN[id];
+        const when = i === 0 ? 'うまれつき' : `Lv${r.lv}`;
+        const alt = i === 0 ? '' : `<br><span class="alt">${LSTAT[r.stat]} ${r.need}でも</span>`;
+        if (TRAITS[id]) { const t = TRAITS[id]; const up = TRAIT_EVOLVE[id]; return `<li class="tr"><span>${when}</span><b>〈${esc(t.name)}〉</b><em>体質</em><small>${esc(t.desc)}${alt}${up ? `<br><span class="evo">Lv${up[0]}で ${esc(TRAITS[up[1]].name)}に 進化</span>` : ''}</small></li>`; }
+        const s = SKILLS[id]; const up = SKILL_EVOLVE[id]; return `<li class="${s.signature ? 'sig' : ''}"><span>${when}</span><b>${esc(s.name)}</b><em>MP${s.mp}</em><small>${s.signature ? `【${s.signature}の変種 専用】 ` : ''}${esc(s.desc)}${alt}${up ? `<br><span class="evo">Lv${up[0]}で ${esc(SKILLS[up[1]].name)}に 進化</span>` : ''}</small></li>`;
+      }).join('')}</ul>
+      <h3>耐性（生まれつき）</h3>
+      <p>${elems(sp) || 'とくに なし'}</p>
+      <h3>出会える 場所</h3>
+      <p>${where.get(sp.id)?.map(esc).join('、') || '野生では 見かけない（配合で 生まれる）'}</p>
+      <h3>配合で 生まれる 組み合わせ</h3>
+      ${howToBreed(sp).length ? `<ul class="br">${howToBreed(sp).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p>決まった 組み合わせは ない（同じ系統どうしの 配合で 生まれることも）</p>'}
+      ${forms.length ? `<h3>ほかの すがた</h3><div class="forms">${forms.map((f) => `<button data-id="${f.id}"><canvas data-id="${f.id}"></canvas>${esc(f.name)}</button>`).join('')}</div>` : ''}`;
+    paint($('dspr') as HTMLCanvasElement, sp);
+    $('dbody').querySelectorAll<HTMLCanvasElement>('.forms canvas').forEach((c) => paint(c, SPECIES_BY_ID[c.dataset.id!]));
+    if (!dlg.open) dlg.showModal();
+    $('dbody').scrollTop = 0;
+  };
+  grid.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('.card');
+    if (b) open(b.dataset.id!);
+  });
+  hero.addEventListener('click', (e) => {
+    const c = (e.target as HTMLElement).closest('figure')?.querySelector('canvas');
+    if (c) open(c.dataset.id!);
+  });
+  $('dbody').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('.forms button');
+    if (b) open(b.dataset.id!);
+  });
+  $('close').addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+}

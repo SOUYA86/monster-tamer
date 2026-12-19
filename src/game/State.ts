@@ -1,0 +1,91 @@
+import { type MonsterData, createMonster, setNextUid } from './Monster';
+import { SPECIES_BY_ID } from './data';
+
+// Everything that is saved.
+export interface GameState {
+  version: 1;
+  playerName: string;
+  party: MonsterData[]; // at most 3, in battle order
+  ranch: MonsterData[];
+  gold: number;
+  cleared: string[]; // areas whose boss is beaten
+  place: string; // 'town' or an area id
+  x: number;
+  y: number;
+  seen: string[]; // species met (図鑑)
+  owned: string[]; // species ever had
+  nextUid: number;
+  items: Record<string, number>; // the bag
+}
+
+export const PARTY_MAX = 3;
+const KEY = 'monster-tamer-save-v1';
+
+export function newGame(starter: string): GameState {
+  const first = createMonster(starter, 3);
+  return {
+    version: 1,
+    playerName: 'テイマー',
+    party: [first],
+    ranch: [],
+    gold: 50,
+    cleared: [],
+    place: 'town',
+    x: 10,
+    y: 9,
+    seen: [starter],
+    owned: [starter],
+    nextUid: first.uid + 1,
+    items: { herb: 3, feather: 1 },
+  };
+}
+
+export function save(st: GameState): void {
+  localStorage.setItem(KEY, JSON.stringify(st));
+}
+
+export function load(): GameState | null {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return null;
+    const st = JSON.parse(raw) as GameState;
+    if (st.version !== 1) return null;
+    st.items ??= { herb: 3, feather: 1 };
+    // Forms that are no longer in the book turn back into their original species.
+    const fix = (id: string): string => (SPECIES_BY_ID[id] ? id : SPECIES_BY_ID[id.replace(/^[a-z]+_/, '')] ? id.replace(/^[a-z]+_/, '') : 'purun');
+    for (const m of [...st.party, ...st.ranch]) m.species = fix(m.species);
+    st.seen = [...new Set(st.seen.map(fix))];
+    st.owned = [...new Set(st.owned.map(fix))];
+    setNextUid(st.nextUid);
+    return st;
+  } catch {
+    return null;
+  }
+}
+
+export function hasSave(): boolean {
+  return !!localStorage.getItem(KEY);
+}
+
+export function addMonster(st: GameState, m: MonsterData): 'party' | 'ranch' {
+  st.nextUid = Math.max(st.nextUid, m.uid + 1);
+  if (!st.owned.includes(m.species)) st.owned.push(m.species);
+  if (!st.seen.includes(m.species)) st.seen.push(m.species);
+  if (st.party.length < PARTY_MAX) {
+    st.party.push(m);
+    return 'party';
+  }
+  st.ranch.push(m);
+  return 'ranch';
+}
+
+export function addItem(st: GameState, id: string, n = 1): void {
+  st.items[id] = Math.min(99, (st.items[id] ?? 0) + n);
+}
+
+export function takeItem(st: GameState, id: string): boolean {
+  if (!st.items[id]) return false;
+  st.items[id]--;
+  if (st.items[id] <= 0) delete st.items[id];
+  return true;
+}

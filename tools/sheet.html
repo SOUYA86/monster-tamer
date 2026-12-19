@@ -1,0 +1,44 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>model sheet</title>
+<style>body{background:#2a3050;color:#fff;font:12px sans-serif;margin:8px}#g{display:grid;grid-template-columns:repeat(auto-fill,152px);gap:6px}div.c{background:#3a4470;text-align:center;padding:2px}canvas{width:72px;image-rendering:pixelated}</style></head>
+<body><div id="g"></div><script type="module">
+// Dev contact sheet: every species' model in its own colors. #set=2 or #set=3 for one model file, #<model> for one model.
+import { getSprite } from '/src/engine/Sprite.ts';
+import { NEW_MODELS } from '/src/engine/NewModels.ts';
+import { NEW_MODELS_2 } from '/src/engine/NewModels2.ts';
+import { NEW_MODELS_3 } from '/src/engine/NewModels3.ts';
+import { NEW_MODELS_4 } from '/src/engine/NewModels4.ts';
+import { NEW_MODELS_5 } from '/src/engine/NewModels5.ts';
+import { NEW_MODELS_6 } from '/src/engine/NewModels6.ts';
+import { NEW_MODELS_7 } from '/src/engine/NewModels7.ts';
+import { NEW_MODELS_8 } from '/src/engine/NewModels8.ts';
+import { NEW_MODELS_9 } from '/src/engine/NewModels9.ts';
+import { NEW_MODELS_10 } from '/src/engine/NewModels10.ts';
+import { NEW_MODELS_11 } from '/src/engine/NewModels11.ts';
+import { NEW_MODELS_12 } from '/src/engine/NewModels12.ts';
+import { SPECIES } from '/src/game/data.ts';
+const sets = { 1: NEW_MODELS, 2: NEW_MODELS_2, 3: NEW_MODELS_3, 4: NEW_MODELS_4, 5: NEW_MODELS_5, 6: NEW_MODELS_6, 7: NEW_MODELS_7, 8: NEW_MODELS_8, 9: NEW_MODELS_9, 10: NEW_MODELS_10, 11: NEW_MODELS_11, 12: NEW_MODELS_12 };
+const h = location.hash.slice(1);
+const list = h === 'bases' ? SPECIES.filter((s) => !s.parent) : h === 'forms' ? SPECIES.filter((s) => s.parent && SPECIES.find((b) => b.id === s.parent)) : null;
+if (list) {
+  for (const sp of list) {
+    const d = document.createElement('div'); d.className = 'c'; d.innerHTML = sp.name + '<br>';
+    const base = sp.parent ? SPECIES.find((b) => b.id === sp.parent) : null;
+    for (const [x, f] of [[base ?? sp, { dx: 1, dy: 1 }], [sp, { dx: 1, dy: 1 }]]) {
+      if (!base && x !== sp) continue;
+      const s = getSprite(x.model, x.color, f, { kind: 'still' }, x.tints, x.variant); const c = document.createElement('canvas'); c.width = s.width; c.height = s.height; c.getContext('2d').drawImage(s, 0, 0); d.append(c);
+    }
+    if (!base) { const s = getSprite(sp.model, sp.color, { dx: 0, dy: 1 }, { kind: 'still' }, sp.tints); const c = document.createElement('canvas'); c.width = s.width; c.height = s.height; c.getContext('2d').drawImage(s, 0, 0); d.append(c); }
+    document.getElementById('g').append(d);
+  }
+}
+const names = list ? [] : h.startsWith('set=') ? Object.keys(sets[h.slice(4)]) : h ? [h] : [...Object.keys(NEW_MODELS), ...Object.keys(NEW_MODELS_2), ...Object.keys(NEW_MODELS_3), ...Object.keys(NEW_MODELS_4), ...Object.keys(NEW_MODELS_5), ...Object.keys(NEW_MODELS_6), ...Object.keys(NEW_MODELS_7), ...Object.keys(NEW_MODELS_8), ...Object.keys(NEW_MODELS_9), ...Object.keys(NEW_MODELS_10), ...Object.keys(NEW_MODELS_11), ...Object.keys(NEW_MODELS_12)];
+for (const name of names) {
+  const sp = SPECIES.find((s) => !s.parent && s.model === name);
+  const d = document.createElement('div'); d.className = 'c'; d.innerHTML = (sp ? sp.name : name) + '<br>';
+  for (const f of [{ dx: 1, dy: 1 }, { dx: 0, dy: 1 }]) {
+    const s = getSprite(name, sp?.color ?? '#a0a0a0', f, { kind: 'still' }, sp?.tints);
+    const c = document.createElement('canvas'); c.width = s.width; c.height = s.height; c.getContext('2d').drawImage(s, 0, 0); d.append(c);
+  }
+  document.getElementById('g').append(d);
+}
+</script></body></html>

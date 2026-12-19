@@ -1,0 +1,778 @@
+import { Battle, type Action, type Battler, type Hit, type Opening, type Outcome, type Step } from './Battle';
+import { ITEMS, ITEM_ORDER } from './items';
+import { SKILLS, type Area } from './data';
+import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, skillsOf, speciesOf } from './Monster';
+import { getSprite, warm } from '../engine/Sprite';
+import { hideMessage, menu, say, type MenuItem } from './Ui';
+import { kindOf, music, play as playSound, prepareCries, sfx } from './Sfx';
+
+const EL_COLOR: Record<string, string> = { fire: '#ff7030', ice: '#a0e0ff', bolt: '#fff060', wind: '#90f0b8', earth: '#c89858', dark: '#9050d8', heal: '#fff0c0' };
+
+// A battle on screen: the wild monsters in front, your own seen from behind at the bottom,
+// a status window at the top and the messages below. Drives the Battle rules turn by turn.
+
+interface Floater {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  born: number;
+}
+// Short-lived drawings: a lightning bolt, a pillar of light, a slash, a shield ring.
+interface Effect {
+  kind: 'bolt' | 'pillar' | 'slash' | 'ring' | 'shards';
+  x: number;
+  y: number;
+  born: number;
+  life: number;
+  color: string;
+  seed: number;
+}
+
+// The bag as the battle sees it.
+export interface Bag {
+  items: Record<string, number>;
+  take: (id: string) => void;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  color: string;
+  born: number;
+  life: number;
+  size: number;
+}
+
+export class BattleScene {
+  readonly battle: Battle;
+  private readonly area: Area | null;
+  private shownHp = new Map<Battler, number>();
+  private gone = new Set<Battler>(); // knocked out and faded
+  private koAt = new Map<Battler, number>();
+  private attackAt = new Map<Battler, number>();
+  private hurtAt = new Map<Battler, number>();
+  private floaters: Floater[] = [];
+  private effects: Effect[] = [];
+  private shakeAt = -1e9;
+  private shakeMag = 0;
+  private cheerAt = -1e9;
+  private reviveAt = new Map<Battler, number>();
+  private defendAt = new Map<Battler, number>();
+  private readonly bag: Bag | null;
+  private particles: Particle[] = [];
+  private flashColor = '';
+  private flashAt = -1e9;
+  private highlight: Battler | null = null;
+  private status: HTMLDivElement;
+  private startTime = performance.now();
+
+  constructor(party: MonsterData[], foes: MonsterData[], area: Area | null, boss: boolean, bag: Bag | null = null) {
+    this.battle = new Battle(party, foes, boss);
+    this.area = area;
+    this.bag = bag;
+    for (const b of [...this.battle.allies, ...this.battle.enemies]) {
+      this.shownHp.set(b, b.data.hp);
+      if (b.data.hp <= 0) this.gone.add(b);
+      const sp = speciesOf(b.data);
+      warm(sp.model, sp.color, b.side === 'ally' ? { dx: 0, dy: -1 } : { dx: 0, dy: 1 }, sp.tints, sp.variant);
+    }
+    prepareCries([...this.battle.allies, ...this.battle.enemies].map((b) => speciesOf(b.data).model));
+    music(boss && area ? `boss:${area.id}` : 'battle');
+    this.status = document.createElement('div');
+    this.status.className = 'win battle-status';
+    document.getElementById('ui')!.appendChild(this.status);
+    this.paintStatus();
+  }
+
+  private kind(b: Battler): string {
+    return kindOf(speciesOf(b.data).model);
+  }
+
+  close(): void {
+    this.status.remove();
+    hideMessage();
+  }
+
+  // --- layout ---------------------------------------------------------------------------
+
+  private enemyPos(b: Battler, W: number): { x: number; y: number; scale: number } {
+    const n = this.battle.enemies.length;
+    const scale = (this.battle.boss && b.index === 0 ? 3.2 : 2.2) * Math.min(1.5, speciesOf(b.data).scale ?? 1);
+    const spread = Math.min(220, (W - 160) / Math.max(1, n - 1));
+    let x = W / 2 + (b.index - (n - 1) / 2) * spread;
+    if (this.battle.boss && n > 1) x = b.index === 0 ? W / 2 : W / 2 + (b.index === 1 ? -1 : 1) * 230;
+    return { x, y: 330, scale };
+  }
+
+  private allyPos(b: Battler, W: number, H: number): { x: number; y: number; scale: number } {
+    const n = this.battle.allies.length;
+    return { x: W / 2 + (b.index - (n - 1) / 2) * 210, y: H - 95, scale: 2.1 };
+  }
+
+  private posOf(b: Battler, W: number, H: number) {
+    return b.side === 'enemy' ? this.enemyPos(b, W) : this.allyPos(b, W, H);
+  }
+
+  // --- drawing ------------------------------------------------------------------------------
+
+  draw(ctx: CanvasRenderingContext2D, time: number): void {
+    const W = ctx.canvas.width;
+    const H = ctx.canvas.height;
+    const [top, bottom] = this.area?.sky ?? ['#202840', '#606a90'];
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, top);
+    g.addColorStop(0.52, bottom);
+    g.addColorStop(0.53, this.area?.ground ?? '#4a6a40');
+    g.addColorStop(1, '#202018');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    ctx.save();
+    const sk = 1 - (time - this.shakeAt) / 380;
+    if (sk > 0) ctx.translate((Math.random() - 0.5) * this.shakeMag * sk * 2, (Math.random() - 0.5) * this.shakeMag * sk);
+    // A ring of ground where the wild monsters stand.
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.beginPath();
+    ctx.ellipse(W / 2, 335, W * 0.42, 40, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (const b of this.battle.enemies) this.drawBattler(ctx, b, time, W, H);
+    for (const b of this.battle.allies) this.drawPortrait(b, time);
+    this.drawEffects(ctx, time);
+
+    // particles
+    this.particles = this.particles.filter((p) => time - p.born < p.life);
+    for (const p of this.particles) {
+      const age = (time - p.born) / 1000;
+      ctx.globalAlpha = 1 - (time - p.born) / p.life;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x + p.vx * age, p.y + p.vy * age + 120 * age * age * (p.vy < 0 ? 0 : 1), p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+    // floating numbers: jump up and bounce once
+    this.floaters = this.floaters.filter((f) => time - f.born < 1100);
+    ctx.font = 'bold 30px "DotGothic16", monospace';
+    ctx.textAlign = 'center';
+    for (const f of this.floaters) {
+      const k = Math.max(0, (time - f.born) / 1100);
+      const jump = k < 0.25 ? Math.sin((k / 0.25) * Math.PI) * 34 : k < 0.4 ? Math.sin(((k - 0.25) / 0.15) * Math.PI) * 10 : 0;
+      const y = f.y - 20 - jump;
+      ctx.globalAlpha = k > 0.75 ? (1 - k) * 4 : 1;
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#000';
+      ctx.strokeText(f.text, f.x, y);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, y);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+    // screen flash
+    const fa = 1 - (time - this.flashAt) / 220;
+    if (fa > 0) {
+      ctx.globalAlpha = fa * 0.5;
+      ctx.fillStyle = this.flashColor;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 1;
+    }
+    // battle start: bars wipe open
+    const intro = (time - this.startTime) / 450;
+    if (intro < 1) {
+      ctx.fillStyle = '#000';
+      const h = (H / 2) * (1 - intro);
+      ctx.fillRect(0, 0, W, h);
+      ctx.fillRect(0, H - h, W, h);
+    }
+  }
+
+  private drawBattler(ctx: CanvasRenderingContext2D, b: Battler, time: number, W: number, H: number): void {
+    if (this.gone.has(b) && !this.koAt.has(b)) return;
+    const sp = speciesOf(b.data);
+    const facing = b.side === 'ally' ? { dx: 0, dy: -1 } : { dx: 0, dy: 1 };
+    const at = this.attackAt.get(b);
+    const atkP = at !== undefined ? (time - at) / 450 : 2;
+    const motion = atkP < 1 ? { kind: 'attack' as const, progress: Math.max(0, atkP) } : { kind: 'idle' as const, time: time * (b.sleep > 0 ? 0.3 : 1), phase: b.index * 0.27 + (b.side === 'ally' ? 0.5 : 0) };
+    const spr = getSprite(sp.model, sp.color, facing, motion, sp.tints, sp.variant);
+    if (!spr) return;
+    const pos = this.posOf(b, W, H);
+    let { x, y, scale } = pos;
+    let dx = 0;
+    let dy = 0;
+    let alpha = 1;
+    let white = 0;
+    let squash = 1;
+    let tilt = 0;
+    // Entering: each drops in from above and lands with a little bounce.
+    const enter = (time - this.startTime - 250 - b.index * 120) / 420;
+    if (enter < 1) {
+      if (enter < 0) return;
+      dy -= (1 - enter) * (1 - enter) * 260;
+      if (enter > 0.85) squash = 1 - Math.sin(((enter - 0.85) / 0.15) * Math.PI) * 0.12;
+    }
+    // Attacking: lunges toward you, growing a little.
+    if (atkP >= 0 && atkP < 1) {
+      const l = Math.sin(atkP * Math.PI);
+      scale *= 1 + 0.12 * l;
+      dy += 26 * l;
+    }
+    // Struck: a white flash, knocked back and shaking.
+    const hurt = this.hurtAt.get(b);
+    if (hurt !== undefined && time - hurt < 420 && time >= hurt) {
+      const k = (time - hurt) / 420;
+      dx = Math.sin((time - hurt) / 16) * 9 * (1 - k);
+      dy -= 16 * Math.sin(Math.min(1, k * 2.2) * Math.PI) * (1 - k);
+      if (time - hurt < 90) white = 1;
+      else if (Math.floor((time - hurt) / 60) % 2 === 0) alpha = 0.55;
+    }
+    // Defending: a blue ring under it.
+    const def = this.defendAt.get(b);
+    if (def !== undefined && time - def < 700) {
+      ctx.strokeStyle = `rgba(120,190,255,${1 - (time - def) / 700})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(x, y + 4, 40 * scale * 0.5 + (time - def) / 20, 14, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // Knocked out: flashes, then topples and squashes flat as it melts into sparks.
+    const ko = this.koAt.get(b);
+    if (ko !== undefined) {
+      const k = (time - ko) / 700;
+      if (k >= 1) {
+        this.koAt.delete(b);
+        return;
+      }
+      if (k >= 0) {
+        if (k < 0.18) white = Math.floor(k * 40) % 2 ? 1 : 0;
+        else {
+          const f = (k - 0.18) / 0.82;
+          tilt = f * 0.5 * (b.index % 2 ? -1 : 1);
+          squash = 1 - f * 0.92;
+          alpha *= 1 - f * 0.6;
+        }
+      }
+    }
+    const w = spr.width * scale;
+    const h = spr.height * scale * squash;
+    const footX = x + dx;
+    const footY = y + 6 * scale + dy;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(footX, footY);
+    if (tilt) ctx.rotate(tilt);
+    const filters: string[] = [];
+    if (white) filters.push('brightness(0) invert(1)');
+    else if (b.poison && b.data.hp > 0) filters.push('sepia(0.5) hue-rotate(50deg) saturate(1.6)');
+    if (filters.length) ctx.filter = filters.join(' ');
+    ctx.drawImage(spr, -w / 2, -h, w, h);
+    ctx.restore();
+    if (this.highlight === b) {
+      ctx.fillStyle = '#fff';
+      const ty = footY - h + 18;
+      const bob = Math.sin(time / 120) * 4;
+      ctx.beginPath();
+      ctx.moveTo(x - 10, ty - 14 + bob);
+      ctx.lineTo(x + 10, ty - 14 + bob);
+      ctx.lineTo(x, ty + bob);
+      ctx.fill();
+    }
+    if (b.sleep > 0 && b.data.hp > 0) {
+      ctx.fillStyle = '#e0e8ff';
+      ctx.font = 'bold 22px monospace';
+      for (let i = 0; i < 3; i++) {
+        const p = ((time / 900 + i / 3) % 1);
+        ctx.globalAlpha = 1 - p;
+        ctx.fillText('z', x + w / 4 + p * 20, footY - h * 0.7 - p * 40);
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (b.poison && b.data.hp > 0 && Math.random() < 0.05) {
+      this.particles.push({ x: x + (Math.random() - 0.5) * w * 0.5, y: footY - h * 0.5, vx: 0, vy: -40, color: '#90e040', born: time, life: 700, size: 5 });
+    }
+  }
+
+  // Lightning, light, slashes, rings and falling ice, drawn over the monsters.
+  private drawEffects(ctx: CanvasRenderingContext2D, time: number): void {
+    this.effects = this.effects.filter((e) => time - e.born < e.life);
+    for (const e of this.effects) {
+      const k = (time - e.born) / e.life;
+      if (k < 0) continue;
+      ctx.save();
+      if (e.kind === 'bolt') {
+        ctx.globalAlpha = Math.floor(k * 10) % 2 ? 0.4 : 1;
+        ctx.strokeStyle = e.color;
+        ctx.lineWidth = 6;
+        ctx.shadowColor = '#fff';
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        let x = e.x + (hashf(e.seed) - 0.5) * 60;
+        ctx.moveTo(x, 0);
+        const steps = 7;
+        for (let i = 1; i <= steps; i++) {
+          x = i === steps ? e.x : e.x + (hashf(e.seed + i) - 0.5) * 70;
+          ctx.lineTo(x, (e.y * i) / steps);
+        }
+        ctx.stroke();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#fff';
+        ctx.stroke();
+      } else if (e.kind === 'pillar') {
+        const g = ctx.createLinearGradient(e.x - 40, 0, e.x + 40, 0);
+        g.addColorStop(0, 'rgba(255,255,255,0)');
+        g.addColorStop(0.5, e.color);
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.globalAlpha = Math.sin(k * Math.PI);
+        ctx.fillStyle = g;
+        ctx.fillRect(e.x - 40, 0, 80, e.y + 30);
+      } else if (e.kind === 'slash') {
+        ctx.globalAlpha = 1 - k;
+        ctx.strokeStyle = e.color;
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 3; i++) {
+          const off = (i - 1) * 14;
+          const len = 90 * Math.min(1, k * 4);
+          ctx.lineWidth = i === 1 ? 6 : 3;
+          ctx.beginPath();
+          ctx.moveTo(e.x - 45 + off, e.y - 45 - off);
+          ctx.lineTo(e.x - 45 + off + len, e.y - 45 - off + len);
+          ctx.stroke();
+        }
+      } else if (e.kind === 'ring') {
+        ctx.globalAlpha = 1 - k;
+        ctx.strokeStyle = e.color;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, 20 + k * 70, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (e.kind === 'shards') {
+        ctx.fillStyle = e.color;
+        for (let i = 0; i < 9; i++) {
+          const sx = e.x + (hashf(e.seed + i * 3) - 0.5) * 120;
+          const fall = Math.min(1, k * 1.6 + hashf(e.seed + i) * 0.3);
+          const sy = e.y - 140 + fall * 140;
+          ctx.globalAlpha = fall >= 1 ? Math.max(0, 1 - (k - 0.6) * 3) : 1;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy + 16);
+          ctx.lineTo(sx - 5, sy - 6);
+          ctx.lineTo(sx + 5, sy - 6);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  private addEffect(kind: Effect['kind'], b: Battler, color: string, life: number, delay = 0): void {
+    const c = this.center(b);
+    this.effects.push({ kind, x: c.x, y: c.y, born: performance.now() + delay, life, color, seed: Math.floor(Math.random() * 1e6) });
+  }
+
+  private shake(mag: number): void {
+    const now = performance.now();
+    this.shakeMag = now - this.shakeAt < 380 ? Math.max(mag, this.shakeMag) : mag;
+    this.shakeAt = now;
+  }
+
+  private center(b: Battler): { x: number; y: number } {
+    const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+    if (b.side === 'ally') {
+      // Just under the ally's box in the status window.
+      const box = this.boxes.get(b);
+      const cr = canvas.getBoundingClientRect();
+      if (box && cr.width) {
+        const r = box.el.getBoundingClientRect();
+        const k = canvas.width / cr.width;
+        return { x: (r.left + r.width / 2 - cr.left) * k, y: (r.bottom - cr.top) * k + 26 };
+      }
+    }
+    const p = this.posOf(b, canvas.width, canvas.height);
+    return { x: p.x, y: p.y - 30 * p.scale };
+  }
+
+  private boxes = new Map<Battler, { el: HTMLDivElement; info: HTMLDivElement; port: HTMLCanvasElement }>();
+
+  // An ally's portrait in its status box: its idle motion, its attack, a shake when struck.
+  private drawPortrait(b: Battler, time: number): void {
+    const box = this.boxes.get(b);
+    if (!box) return;
+    const sp = speciesOf(b.data);
+    const at = this.attackAt.get(b);
+    const atkP = at !== undefined ? (time - at) / 450 : 2;
+    const ko = this.koAt.get(b);
+    const dead = b.data.hp <= 0 && this.gone.has(b);
+    const falling = ko !== undefined && time >= ko ? Math.min(1, (time - ko) / 500) : dead ? 1 : 0;
+    const motion = dead && falling >= 1 ? { kind: 'still' as const } : atkP >= 0 && atkP < 1 ? { kind: 'attack' as const, progress: atkP } : { kind: 'idle' as const, time: time * (b.sleep > 0 ? 0.3 : 1), phase: b.index * 0.31 };
+    const spr = getSprite(sp.model, sp.color, { dx: 0, dy: 1 }, motion, sp.tints, sp.variant);
+    const c = box.port.getContext('2d')!;
+    c.clearRect(0, 0, box.port.width, box.port.height);
+    if (!spr) return;
+    c.save();
+    c.imageSmoothingEnabled = false;
+    // Down: it topples over and goes grey.
+    if (falling > 0) {
+      c.translate(box.port.width / 2, box.port.height - 4);
+      c.rotate(falling * 1.2);
+      c.translate(-box.port.width / 2, -(box.port.height - 4));
+      c.globalAlpha = 1 - falling * 0.55;
+      c.filter = `grayscale(${falling})`;
+    }
+    const hurt = this.hurtAt.get(b);
+    const hk = hurt !== undefined ? (time - hurt) / 400 : 1;
+    if (hk >= 0 && hk < 0.22 && falling === 0) c.filter = 'brightness(0) invert(1)';
+    c.drawImage(spr, 0, box.port.height - spr.height);
+    c.restore();
+    // The box: jumps when it attacks, shakes when struck, hops for joy after a win.
+    let tx = 0;
+    let ty = 0;
+    if (atkP >= 0 && atkP < 1) ty -= Math.sin(atkP * Math.PI) * 12;
+    if (hk >= 0 && hk < 1) tx = Math.sin((time - hurt!) / 18) * 7 * (1 - hk);
+    const ck = (time - this.cheerAt) / 900;
+    if (ck >= 0 && ck < 1 && !dead) ty -= Math.abs(Math.sin(ck * Math.PI * 3 + b.index)) * 8 * (1 - ck);
+    const rv = this.reviveAt.get(b);
+    const glow = rv !== undefined && time - rv < 700 ? 1 - (time - rv) / 700 : 0;
+    box.el.style.transform = tx || ty ? `translate(${tx}px, ${ty}px)` : '';
+    box.el.style.boxShadow = glow ? `0 0 ${16 * glow}px rgba(140,255,160,${glow})` : '';
+  }
+
+  private burst(b: Battler, color: string, n: number, up = false): void {
+    const c = this.center(b);
+    const now = performance.now();
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 40 + Math.random() * 160;
+      this.particles.push({
+        x: c.x + (Math.random() - 0.5) * 50,
+        y: c.y + (Math.random() - 0.5) * 50,
+        vx: Math.cos(a) * sp * (up ? 0.3 : 1),
+        vy: up ? -60 - Math.random() * 80 : Math.sin(a) * sp,
+        color,
+        born: now + Math.random() * 150,
+        life: 500 + Math.random() * 400,
+        size: 4 + Math.random() * 5,
+      });
+    }
+  }
+
+  paintStatus(): void {
+    for (const b of this.battle.allies) {
+      let box = this.boxes.get(b);
+      if (!box) {
+        const el = document.createElement('div');
+        const port = document.createElement('canvas');
+        port.width = 48;
+        port.height = 60;
+        port.className = 'pt';
+        const info = document.createElement('div');
+        info.className = 'info';
+        el.append(port, info);
+        this.status.appendChild(el);
+        box = { el, info, port };
+        this.boxes.set(b, box);
+      }
+      const hp = this.shownHp.get(b) ?? b.data.hp;
+      const low = hp <= 0 ? 'dead' : hp < b.stats.hp / 4 ? 'low' : '';
+      const marks = hp <= 0 ? [] : [b.poison && '<span class="pois">毒</span>', b.sleep > 0 && '<span class="zz">眠</span>', b.paralyze > 0 && '<span class="mahi">痺</span>', b.confuse > 0 && '<span class="konran">混</span>', b.seal > 0 && '<span class="fuu">封</span>'];
+      const mark = marks.filter(Boolean).join('');
+      box.el.className = `st ${low} ${this.highlight === b ? 'hl' : ''}`;
+      box.info.innerHTML = `<div class="nm">${b.data.name}${mark}</div>
+          <div class="ln"><span>HP</span><b>${hp}</b></div><div class="ln"><span>MP</span><b>${b.data.mp}</b><span>Lv</span><b>${b.data.level}</b></div>`;
+    }
+  }
+
+  // --- playing out a turn ----------------------------------------------------------------
+
+  private async play(step: Step): Promise<void> {
+    const now = () => performance.now();
+    const [first, ...rest] = step.text;
+    void say(first, { wait: false, keep: true });
+    if (step.actor && (step.fx === 'blow' || step.fx === 'magic' || step.fx === 'heal' || step.fx === 'buff' || step.fx === 'status')) {
+      if (step.actor.side === 'enemy' || step.fx === 'blow') this.attackAt.set(step.actor, now());
+      if (step.fx === 'blow') playSound({ type: 'attack', kind: this.kind(step.actor), style: 'melee' });
+      if (step.actor.side === 'ally') this.highlight = step.actor;
+      this.paintStatus();
+      await wait(step.fx === 'blow' ? 200 : 300);
+    }
+    if (step.fx === 'magic') {
+      const snd: Record<string, string> = { fire: 'fire', ice: 'ice', bolt: 'shock', wind: 'wind', earth: 'rock', dark: 'dark' };
+      playSound({ type: 'wand', kind: snd[step.element ?? ''] ?? 'holy', to: { x: 0, y: 0 } });
+      const col = EL_COLOR[step.element ?? ''] ?? '#fff0c0';
+      this.flashColor = col;
+      this.flashAt = now();
+      for (const h of step.hits ?? []) {
+        if (step.element === 'bolt') this.addEffect('bolt', h.target, '#fff27a', 320);
+        else if (step.element === 'ice') this.addEffect('shards', h.target, '#c8f0ff', 600);
+        else if (step.element === 'heal') this.addEffect('pillar', h.target, 'rgba(255,248,200,0.9)', 600);
+        if (step.element === 'fire') this.burst(h.target, '#ffb030', 22, true);
+        else if (step.element === 'wind') this.addEffect('slash', h.target, '#b0ffd0', 300);
+        else if (step.element === 'earth') this.burst(h.target, '#a07848', 26, true);
+        else if (step.element === 'dark') this.addEffect('ring', h.target, '#8040c0', 500);
+        this.burst(h.target, col, 22);
+      }
+      if (step.skill && SKILLS[step.skill].target === 'enemies' && SKILLS[step.skill].power >= 30) this.shake(10);
+      await wait(380);
+    }
+    const multi = !!(step.skill && SKILLS[step.skill]?.hits);
+    const elColor = step.element && step.element !== 'heal' ? EL_COLOR[step.element] ?? '' : '';
+    const strike = (h: Hit) => {
+      if (h.miss || h.amount < 0) return;
+      this.addEffect('slash', h.target, h.note?.includes('かいしん') ? '#ffe060' : elColor || '#ffffff', 260);
+      if (step.element === 'bolt') this.addEffect('bolt', h.target, '#fff27a', 260);
+      if (elColor) this.burst(h.target, elColor, 16, step.element === 'fire');
+    };
+    if (step.fx === 'blow' && !multi) for (const h of step.hits ?? []) strike(h);
+    if (step.fx === 'blow' && step.skill && SKILLS[step.skill]?.signature) this.shake(6);
+    if (step.fx === 'defend' && step.actor) {
+      this.defendAt.set(step.actor, now());
+      if (step.actor.side === 'ally') this.addEffect('ring', step.actor, '#80c0ff', 600);
+      playSound({ type: 'wand', kind: 'vitality' });
+    }
+    if (step.fx === 'item') sfx.scout();
+    if (step.revived) {
+      this.gone.delete(step.revived);
+      this.koAt.delete(step.revived);
+      this.reviveAt.set(step.revived, now());
+    }
+    if (step.fx === 'heal') {
+      playSound({ type: 'heal' });
+      for (const h of step.hits ?? []) this.burst(h.target, '#80ffa0', 18, true);
+    }
+    if (step.fx === 'buff') {
+      playSound({ type: 'wand', kind: 'vitality' });
+      for (const h of step.hits ?? []) this.burst(h.target, '#ffe080', 14, true);
+    }
+    if (step.fx === 'status') {
+      const sk = step.skill ? SKILLS[step.skill] : undefined;
+      const kind = sk?.kind === 'debuff' ? 'weaken' : sk?.status === 'poison' ? 'poison' : sk?.status === 'paralyze' ? 'paralyze' : sk?.status === 'seal' ? 'seal' : 'confuse';
+      playSound({ type: 'wand', kind, to: { x: 0, y: 0 } });
+    }
+    if (step.fx === 'scout') sfx.scout();
+    if (step.fx === 'run') sfx.run();
+
+    for (const h of step.hits ?? []) {
+      const c = this.center(h.target);
+      if (multi) {
+        await wait(150);
+        strike(h);
+        playSound({ type: 'attack', kind: this.kind(step.actor!), style: 'melee' });
+      }
+      if (h.miss) {
+        playSound({ type: 'miss', kind: this.kind(h.target) });
+        this.floaters.push({ x: c.x, y: c.y, text: 'MISS', color: '#ddd', born: now() });
+        continue;
+      }
+      if (h.amount > 0) {
+        if (step.fx !== 'magic') playSound({ type: 'hit', kind: this.kind(h.target), amount: h.amount, crit: !!h.note?.includes('かいしん'), ratio: h.amount / h.target.stats.hp });
+        this.hurtAt.set(h.target, now());
+        const big = !!h.note?.includes('かいしん') || h.amount / h.target.stats.hp > 0.3;
+        if (h.target.side === 'ally') { this.flashColor = '#ff2020'; this.flashAt = now(); this.shake(big ? 14 : 6); }
+        else if (big) this.shake(9);
+        this.floaters.push({ x: c.x, y: c.y, text: String(h.amount), color: h.target.side === 'ally' ? '#ff8080' : '#ffffff', born: now() });
+        this.shownHp.set(h.target, Math.max(0, (this.shownHp.get(h.target) ?? 0) - h.amount));
+      } else if (h.amount < 0) {
+        this.floaters.push({ x: c.x, y: c.y, text: `+${-h.amount}`, color: '#80ff90', born: now() });
+        this.shownHp.set(h.target, (this.shownHp.get(h.target) ?? 0) - h.amount);
+      }
+      if (h.ko) {
+        this.gone.add(h.target);
+        this.koAt.set(h.target, now() + 250);
+        const kind = this.kind(h.target);
+        const target = h.target;
+        const color = speciesOf(target.data).color;
+        setTimeout(() => {
+          playSound({ type: 'death', kind });
+          if (target.side === 'enemy') setTimeout(() => this.burst(target, color, 30, true), 150);
+        }, 250);
+      }
+    }
+    this.paintStatus();
+    await say(step.text.join('\n'), { auto: 520 + rest.length * 260, keep: true });
+    this.highlight = null;
+    this.paintStatus();
+  }
+
+  // --- commands ---------------------------------------------------------------------------
+
+  private async pickEnemy(title: string): Promise<Battler | null> {
+    const foes = this.battle.alive('enemy');
+    const r = await menu(foes.map((b) => ({ label: this.battle.label(b), value: b })), {
+      title,
+      className: 'side',
+      onMove: (i) => { this.highlight = foes[i]; },
+    });
+    this.highlight = null;
+    return r;
+  }
+
+  private async pickAlly(title: string): Promise<Battler | null> {
+    const friends = this.battle.alive('ally');
+    const r = await menu(friends.map((b) => ({ label: b.data.name, value: b, sub: `HP${b.data.hp}` })), {
+      title,
+      className: 'side',
+      onMove: (i) => { this.highlight = friends[i]; this.paintStatus(); },
+    });
+    this.highlight = null;
+    this.paintStatus();
+    return r;
+  }
+
+  // Asks each ally what to do; null when backed out of the first.
+  private async orders(): Promise<Map<number, Action> | null> {
+    const out = new Map<number, Action>();
+    const allies = this.battle.alive('ally');
+    for (let i = 0; i < allies.length; i++) {
+      const b = allies[i];
+      this.highlight = b;
+      this.paintStatus();
+      const items: MenuItem<string>[] = [
+        { label: 'こうげき', value: 'attack' },
+        { label: 'とくぎ', value: 'skill', disabled: skillsOf(b.data).length === 0 },
+        { label: 'ぼうぎょ', value: 'defend' },
+      ];
+      const choice = await menu(items, { title: b.data.name, className: 'cmd2' });
+      if (choice === null) {
+        if (i === 0) { this.highlight = null; this.paintStatus(); return null; }
+        i -= 2;
+        continue;
+      }
+      if (choice === 'defend') { out.set(b.data.uid, { kind: 'defend' }); continue; }
+      if (choice === 'attack') {
+        const t = await this.pickEnemy('だれを？');
+        if (!t) { i--; continue; }
+        out.set(b.data.uid, { kind: 'attack', target: t });
+        continue;
+      }
+      const skills = skillsOf(b.data).map((id) => SKILLS[id]);
+      const fallen = this.battle.allies.filter((a) => a.data.hp <= 0);
+      const sk = await menu(skills.map((s) => ({ label: s.name, value: s, sub: `${this.battle.cost(b, s)}`, disabled: this.battle.cost(b, s) > b.data.mp || (s.kind === 'revive' && !fallen.length), hint: s.desc })), { title: 'とくぎ (消費MP)', className: 'side wide' });
+      if (!sk) { i--; continue; }
+      let target: Battler | null | undefined;
+      if (sk.kind === 'revive') target = await menu(fallen.map((a) => ({ label: a.data.name, value: a, sub: 'たおれた' })), { title: sk.name, className: 'side' });
+      else if (sk.target === 'enemy') target = await this.pickEnemy(sk.name);
+      else if (sk.target === 'ally') target = await this.pickAlly(sk.name);
+      if (target === null) { i--; continue; }
+      out.set(b.data.uid, { kind: 'skill', skill: sk.id, target: target ?? undefined });
+    }
+    this.highlight = null;
+    this.paintStatus();
+    return out;
+  }
+
+  // The tamer's own turn: an item from the bag. Null when backed out.
+  private async pickItem(): Promise<Opening | null> {
+    if (!this.bag) return null;
+    for (;;) {
+      const ids = ITEM_ORDER.filter((id) => ITEMS[id].battle && (this.bag!.items[id] ?? 0) > 0);
+      if (!ids.length) {
+        await say('つかえる どうぐを もっていない。');
+        return null;
+      }
+      const id = await menu(ids.map((i) => ({ label: ITEMS[i].name, value: i, sub: `${this.bag!.items[i]}`, hint: ITEMS[i].desc })), { title: 'どうぐ', className: 'side wide' });
+      if (!id) return null;
+      const it = ITEMS[id];
+      let target: Battler | undefined;
+      if (it.target === 'ally') {
+        const all = this.battle.allies;
+        const revive = it.effect.kind === 'revive';
+        const t = await menu(all.map((b) => ({ label: b.data.name, value: b, sub: b.data.hp > 0 ? `HP${b.data.hp}` : 'たおれた', disabled: revive ? b.data.hp > 0 : b.data.hp <= 0 })), {
+          title: it.name,
+          className: 'side',
+          onMove: (i) => { this.highlight = all[i]; this.paintStatus(); },
+        });
+        this.highlight = null;
+        this.paintStatus();
+        if (!t) continue;
+        target = t;
+      }
+      this.bag.take(id);
+      return { item: id, target };
+    }
+  }
+
+  private async tactics(): Promise<void> {
+    for (;;) {
+      const b = await this.pickAlly('さくせん');
+      if (!b) return;
+      const t = await menu(
+        (Object.keys(TACTIC_NAME) as Tactic[]).map((k) => ({ label: TACTIC_NAME[k], value: k, sub: b.data.tactic === k ? '●' : '' })),
+        { title: b.data.name, className: 'side' },
+      );
+      if (t) b.data.tactic = t;
+    }
+  }
+
+  // --- the whole battle -----------------------------------------------------------------------
+
+  async run(intro: string): Promise<Outcome> {
+    sfx.encounter();
+    await wait(450);
+    await say(intro);
+    for (;;) {
+      hideMessage();
+      const cmd = await menu<string>(
+        [
+          { label: 'たたかう', value: 'fight', hint: 'なかまが さくせんどおりに たたかう' },
+          { label: 'めいれい', value: 'order', hint: 'ひとりずつ こうどうを えらぶ' },
+          { label: 'スカウト', value: 'scout', hint: '力を見せて なかまに さそう', disabled: this.battle.boss },
+          { label: 'どうぐ', value: 'item', hint: 'テイマーが どうぐを つかう（なかまは さくせんどおりに うごく）', disabled: !this.bag },
+          { label: 'さくせん', value: 'tactic', hint: 'なかまの たたかいかたを かえる' },
+          { label: 'にげる', value: 'run', hint: 'たたかいから にげる' },
+        ],
+        { className: 'cmd', cancel: false, cols: 2 },
+      );
+      if (cmd === 'tactic') { await this.tactics(); continue; }
+      let orders = new Map<number, Action>();
+      let opening: Opening | undefined = cmd === 'scout' ? 'scout' : cmd === 'run' ? 'run' : undefined;
+      if (cmd === 'order') {
+        const o = await this.orders();
+        if (!o) continue;
+        orders = o;
+      }
+      if (cmd === 'item') {
+        const o = await this.pickItem();
+        if (!o) continue;
+        opening = o;
+      }
+      const res = this.battle.runTurn(orders, opening);
+      for (const step of res.steps) await this.play(step);
+      if (res.outcome !== 'none') return res.outcome;
+    }
+  }
+
+  // After a win: experience and level-ups, gold.
+  async rewards(onGold: (g: number) => void, onLearn?: (m: MonsterData) => Promise<void>): Promise<void> {
+    const { exp, gold } = this.battle.rewards();
+    sfx.win();
+    this.cheerAt = performance.now();
+    await say([`まものたちを やっつけた！`, `${gold}ゴールドを 手に入れた！`]);
+    onGold(gold);
+    const alive = this.battle.alive('ally');
+    const each = Math.max(1, Math.floor(exp / Math.max(1, alive.length)) + Math.floor(exp * 0.15));
+    await say(`なかまは それぞれ ${each}ポイントの 経験値を かくとく！`);
+    for (const b of alive) {
+      const lines = gainExp(b.data, each);
+      if (lines.length) {
+        sfx.levelup();
+        await say(lines);
+      }
+      if (b.data.pending?.length) await onLearn?.(b.data);
+    }
+  }
+
+  get dropRate(): number {
+    return this.battle.dropRate;
+  }
+
+  get joinedMonster(): MonsterData | null {
+    return this.battle.scouted;
+  }
+}
+
+export function wait(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function hashf(n: number): number {
+  const x = Math.sin(n * 12.9898) * 43758.5453;
+  return x - Math.floor(x);
+}

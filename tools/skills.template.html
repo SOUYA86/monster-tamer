@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>特技一覧</title>
+<meta name="claude:search" content="A list of every skill and trait in an original monster-taming RPG: physical techniques, spells, healing, support, status and revive skills with their MP cost, target, element and strength, which skills grow into stronger ones with level, and lasting traits that change how a monster fights. Filter by kind, target, element or the family that learns it, and see the level or stat each one is learned at, and open one to see every monster that learns it. Like a move list or spellbook reference for a retro Japanese RPG.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#101428;--win:#1b2242;--line:#e8ecff;--ink:#eef0ff;--dim:#9aa3cc;--gold:#ffd25a;--blue:#7ac8ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,"Hiragino Sans","Yu Gothic UI",sans-serif;overflow-x:clip}
+h1,h2,h3,b,.kd,.card,select,input,button,em{font-family:"DotGothic16",system-ui,sans-serif}
+header{background:linear-gradient(#5a2a8a,#1a153a);border-bottom:4px solid var(--line);padding:clamp(20px,3vw,40px) max(4vw,16px)}
+header .in{max-width:1240px;margin:auto;display:grid;gap:10px}
+h1{font-size:clamp(32px,6vw,52px);line-height:1.05;margin:0;color:var(--gold);text-shadow:3px 3px 0 #000}
+.lead{margin:0;max-width:66ch}.lead b{color:var(--gold);font-size:1.15em}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 0;font-size:13px;color:var(--dim)}
+.bar{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:2px solid #2c3566}
+.bar .in{max-width:1240px;margin:auto;padding:10px max(4vw,16px);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input,select,.btn{font-size:16px;min-height:44px;background:var(--win);color:var(--ink);border:2px solid var(--line);border-radius:6px;padding:0 10px}
+input{flex:1 1 180px}.btn{cursor:pointer}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.count{margin-left:auto;color:var(--dim);font-size:14px;white-space:nowrap}.count b{color:var(--gold);font-size:18px}
+main{max-width:1240px;margin:auto;padding:16px max(4vw,16px) 48px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px}
+.card{display:grid;gap:6px;align-content:start;padding:12px 14px;background:var(--win);color:var(--ink);border:2px solid #3a4580;border-radius:8px;cursor:pointer;text-align:left;font-size:15px}
+.card:hover{border-color:var(--gold)}
+.card.sig{background:linear-gradient(160deg,#2b2440,#1b2242 60%);border-color:#7a6430}
+.top{display:flex;align-items:center;gap:8px;margin:0}
+.top b{font-weight:400;font-size:20px;line-height:1.2;flex:1}
+.card.sig .top b{color:var(--gold)}
+em{font-style:normal;color:var(--blue);font-size:15px;white-space:nowrap}
+.kd{font-size:12px;padding:1px 7px;border-radius:4px;color:#fff;white-space:nowrap}
+.k-physical{background:#a8432a}.k-magic{background:#5a3cc0}.k-heal{background:#2a8a5a}.k-buff{background:#2a6aa8}.k-status{background:#7a3a8a}.k-revive{background:#b08a20}.k-trait{background:#1f6a4a}
+.lr{font-size:13px;color:#ffe9a8}.lr b{font-weight:400;color:var(--gold)}
+.evo{font-size:13px;color:#9fe0b8}.evo.up{color:#ffd28a}
+.card.trait{cursor:default}.card.trait:hover{border-color:#3a4580}
+#traits{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px}
+.sec{margin:36px 0 4px;font-size:30px}.secnote{margin:0 0 12px;color:var(--dim);font-size:14px}
+.tg{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:13px;color:var(--dim);margin:0}
+.el,.tr,.vt{font-size:12px;padding:0 6px;border-radius:4px;line-height:1.6}
+.tr{background:#2c3566;color:var(--ink)}
+.el.fire{background:#8a2a1a;color:#ffd0b0}.el.ice{background:#1a5a8a;color:#cdeeff}.el.bolt{background:#8a7a10;color:#fff6b0}.el.holy{background:#d8d0a0;color:#3a3010}.el.wind{background:#1a7a5a;color:#c8ffe8}.el.earth{background:#6a4a20;color:#f0dcb0}.el.dark{background:#3a1a5a;color:#e0c8ff}
+.star{color:var(--gold);letter-spacing:-1px;margin-right:.3em}.star.t3,.star.t4{color:#ff9a60}
+.k-cure{background:#3a9a8a}.k-mpdrain{background:#3a4ab0}.k-debuff{background:#8a5a2a}.k-resist{background:#4a5a6a}.k-cost{background:#9a3050}
+.vt{background:var(--vc);outline:1px solid rgba(255,255,255,.35)}
+.pw{font-size:14px;color:#c8d0ff;margin:0}
+.ds{font-size:14px;color:var(--dim)}
+.who{display:flex;align-items:center;gap:8px;border-top:1px dashed #333d70;padding-top:6px;margin-top:2px}
+.faces{display:flex;flex:1;gap:2px;overflow:hidden}
+.faces canvas{width:50px;height:auto;aspect-ratio:48/64;margin:-8px -4px -6px;image-rendering:pixelated}
+.who small{color:var(--gold);font-size:13px;white-space:nowrap}
+.empty{grid-column:1/-1;text-align:center;color:var(--dim);padding:40px 0}
+dialog{width:min(640px,calc(100% - 24px));max-height:calc(100% - 24px);padding:0;background:var(--win);color:var(--ink);border:3px solid var(--line);border-radius:10px;box-shadow:0 0 0 4px #000}
+dialog::backdrop{background:rgba(4,6,16,.7)}
+#close{position:sticky;top:8px;float:right;margin:8px 8px 0 0;z-index:1}
+#dbody{padding:16px 20px 24px}
+#dbody p{margin:6px 0}
+h2{margin:4px 0;font-size:32px;line-height:1.1;font-weight:400;color:var(--gold)}
+.note{font-size:14px;color:var(--dim);background:#141a36;border-radius:6px;padding:8px 10px}
+h3{font-weight:400;font-size:17px;color:var(--gold);margin:18px 0 6px;border-bottom:1px solid #3a4580}
+.fams{font-size:13px;color:var(--dim)}
+.lw{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:0 12px}
+.lw li{display:grid;grid-template-columns:40px 1fr auto;grid-template-rows:auto auto;gap:0 8px;align-items:center;padding:4px 0;border-bottom:1px dashed #333d70}
+.lw canvas{grid-row:1/3;width:48px;margin:-6px -4px;height:auto;aspect-ratio:48/64;image-rendering:pixelated}
+.lw b{font-weight:400}.lw span{grid-column:2;font-size:12px;color:var(--dim)}
+.lw em{grid-row:1/3;grid-column:3}
+footer{color:var(--dim);font-size:13px;text-align:center;padding:0 16px 32px}
+@media (max-width:600px){.bar{position:static}.count{margin-left:0;width:100%}#grid{grid-template-columns:1fr}h2{font-size:26px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="in">
+    <h1>特技一覧</h1>
+    <p class="lead">とくぎ <b id="nsk">51</b> と 体質 <b id="ntr">25</b>、あわせて <b id="total">76</b>。<b id="nup">27</b> は 進化して 手に入る 上位のもの、<b id="nsig">9</b> は 変種だけの 専用わざ。どれも「レベル」か「能力の値」の どちらかが とどけば おぼえます（レベル2から）。★が 多い 上位のものほど おぼえる レベルが 高く、能力の値も 多く いります。おぼえる 種族は 1つにつき 多くて 50ほど、★★★★は 5ほどしか いません。1体が 持てるのは とくぎと 体質 あわせて <b id="kmax">8</b>つまで。カードを えらぶと おぼえる モンスターが 見られます。</p>
+    <p class="legend"><span class="kd k-physical">体技</span><span class="kd k-magic">呪文</span><span class="kd k-heal">回復</span><span class="kd k-buff">補助</span><span class="kd k-status">状態</span><span class="kd k-revive">蘇生</span><span class="kd k-cure">治療</span><span class="kd k-debuff">弱体</span><span class="kd k-mpdrain">MP吸収</span><span class="kd k-trait">体質</span><span class="kd k-resist">耐性</span><span class="kd k-cost">代償</span></p>
+  </div>
+</header>
+<div class="bar">
+  <div class="in">
+    <input id="q" type="search" placeholder="名前・モンスター名で さがす" aria-label="名前・モンスター名で さがす">
+    <select id="kind" aria-label="種類"><option value="">すべての種類</option></select>
+    <select id="tgt" aria-label="対象"><option value="">すべての対象</option><option value="enemy">敵ひとり</option><option value="enemies">敵全体</option><option value="ally">味方ひとり</option><option value="allies">味方全員</option><option value="self">自分</option><option value="up">進化した 上位のもの</option><option value="common">だれでも 受けつげる</option><option value="sig">変種の 専用わざ</option></select>
+    <select id="el" aria-label="属性"><option value="">すべての属性</option><option value="fire">炎</option><option value="ice">氷</option><option value="bolt">雷</option><option value="wind">風</option><option value="earth">土</option><option value="dark">闇</option><option value="heal">光</option><option value="st">状態異常</option><option value="none">属性なし</option></select>
+    <select id="fam" aria-label="おぼえる系統"><option value="">すべての系統</option></select>
+    <select id="sort" aria-label="ならびかえ"><option value="no">ふつうの順</option><option value="lv">おぼえる レベル順</option><option value="tier">★の 多い順（つよい順）</option><option value="mp">MPが 少ない順</option><option value="many">おぼえる数が 多い順</option><option value="few">おぼえる数が 少ない順</option></select>
+    <button id="reset" class="btn" type="button">リセット</button>
+    <span class="count"><b id="count">34</b> 個を表示中</span>
+  </div>
+</div>
+<main><div id="grid"></div>
+</main>
+<footer>成功率・回復量は めやすです。実際は 賢さや 運で かわります。</footer>
+<dialog id="dlg" aria-label="とくぎ・体質の くわしい情報"><button id="close" class="btn" type="button">とじる</button><div id="dbody"></div></dialog>
+<script>/*DEX*/</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
