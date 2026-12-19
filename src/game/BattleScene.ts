@@ -59,6 +59,11 @@ export class BattleScene {
   private shakeAt = -1e9;
   private shakeMag = 0;
   private cheerAt = -1e9;
+  // The scout's three hearts over the wild one: how many are filled (and when each was), when one broke, and the wild
+  // one's own motions -- a throb at each heartbeat, a shake of its head, hops for joy.
+  private heart: { target: Battler; filledAt: number[]; brokeAt: number; beatAt: number; tremble: boolean } | null = null;
+  private refuseAt = new Map<Battler, number>();
+  private joyAt = new Map<Battler, number>();
   private reviveAt = new Map<Battler, number>();
   private defendAt = new Map<Battler, number>();
   private readonly bag: Bag | null;
@@ -141,6 +146,7 @@ export class BattleScene {
     for (const b of this.battle.enemies) this.drawBattler(ctx, b, time, W, H);
     for (const b of this.battle.allies) this.drawPortrait(b, time);
     this.drawEffects(ctx, time);
+    this.drawHearts(ctx, time);
 
     // particles
     this.particles = this.particles.filter((p) => time - p.born < p.life);
@@ -252,6 +258,16 @@ export class BattleScene {
         }
       }
     }
+    // The scout: a throb at each heartbeat (and a tremble before the last), a shake of its head, hops for joy.
+    if (this.heart?.target === b) {
+      const bk = (time - this.heart.beatAt) / 260;
+      if (bk >= 0 && bk < 1) squash *= 1 + Math.sin(bk * Math.PI) * 0.07;
+      if (this.heart.tremble) dx += Math.sin(time / 22) * 2.5;
+    }
+    const rf = this.refuseAt.get(b);
+    if (rf !== undefined && time - rf < 700 && time >= rf) dx += Math.sin((time - rf) / 45) * 14 * (1 - (time - rf) / 700);
+    const jy = this.joyAt.get(b);
+    if (jy !== undefined && time - jy < 1300 && time >= jy) dy -= Math.abs(Math.sin(((time - jy) / 1300) * Math.PI * 3)) * 34 * (1 - (time - jy) / 1300);
     const w = spr.width * scale;
     const h = spr.height * scale * squash;
     const footX = x + dx;
@@ -360,6 +376,49 @@ export class BattleScene {
         }
       }
       ctx.restore();
+    }
+  }
+
+  // Three hearts over the scouted one: grey outlines that fill pink one heartbeat at a time, or one that cracks in two
+  // and falls.
+  private drawHearts(ctx: CanvasRenderingContext2D, time: number): void {
+    const hs = this.heart;
+    if (!hs) return;
+    const c = this.center(hs.target);
+    const y0 = c.y - 78;
+    for (let i = 0; i < 3; i++) {
+      const x = c.x + (i - 1) * 46;
+      const fa = hs.filledAt[i];
+      const broken = !fa && hs.brokeAt > 0 && i === hs.filledAt.length;
+      if (broken) {
+        const k = Math.min(1, (time - hs.brokeAt) / 700);
+        ctx.globalAlpha = 1 - k * 0.8;
+        for (const side of [-1, 1]) {
+          ctx.save();
+          ctx.translate(x + side * (4 + k * 10), y0 + k * k * 40);
+          ctx.rotate(side * k * 0.6);
+          ctx.beginPath();
+          ctx.rect(side < 0 ? -20 : 0, -20, 20, 40);
+          ctx.clip();
+          heartPath(ctx, 0, 0, 18);
+          ctx.fillStyle = '#7a6070';
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.globalAlpha = 1;
+        continue;
+      }
+      const pop = fa ? (time - fa) / 260 : 1;
+      const sz = 18 * (pop >= 0 && pop < 1 ? 1 + Math.sin(pop * Math.PI) * 0.55 : 1);
+      heartPath(ctx, x, y0, sz);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#000';
+      ctx.stroke();
+      ctx.fillStyle = fa ? '#ff5a8c' : 'rgba(40,40,56,0.85)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = fa ? '#ffd0e0' : '#9090a8';
+      ctx.stroke();
     }
   }
 
@@ -546,7 +605,10 @@ export class BattleScene {
       const kind = sk?.kind === 'debuff' ? 'weaken' : sk?.status === 'poison' ? 'poison' : sk?.status === 'paralyze' ? 'paralyze' : sk?.status === 'seal' ? 'seal' : 'confuse';
       playSound({ type: 'wand', kind, to: { x: 0, y: 0 } });
     }
-    if (step.fx === 'scout') sfx.scout();
+    if (step.fx === 'scoutShow') await this.scoutShow(step.hits![0].target);
+    if (step.fx === 'scoutBeat') await this.scoutBeats(step.hits![0].target, step.beats ?? 0);
+    if (step.fx === 'scoutJoin') { this.scoutJoin(step.hits![0].target); await wait(1100); }
+    if (step.fx === 'scoutFail') this.scoutFail(step.hits![0].target);
     if (step.fx === 'run') sfx.run();
 
     for (const h of step.hits ?? []) {
@@ -589,6 +651,80 @@ export class BattleScene {
     await say(step.text.join('\n'), { auto: 520 + rest.length * 260, keep: true });
     this.highlight = null;
     this.paintStatus();
+  }
+
+  // --- scouting ------------------------------------------------------------------------------
+
+  // Each ally in turn jumps up in its box and flares, a note higher each time, while the wild one looks on.
+  private async scoutShow(target: Battler): Promise<void> {
+    const allies = this.battle.alive('ally');
+    for (const [i, b] of allies.entries()) {
+      this.attackAt.set(b, performance.now());
+      this.highlight = b;
+      this.paintStatus();
+      sfx.scoutShow(i);
+      this.burst(b, '#ffe080', 14, true);
+      await wait(320);
+    }
+    this.highlight = target;
+    this.addEffect('ring', target, '#ffe080', 500);
+    await wait(260);
+  }
+
+  // Three heartbeats, slower and then quicker, each filling a heart -- or, where it falls short, breaking one. The
+  // last is held back a moment, the wild one trembling, before it comes.
+  private async scoutBeats(target: Battler, beats: number): Promise<void> {
+    const hs = { target, filledAt: [] as number[], brokeAt: 0, beatAt: -1e9, tremble: false };
+    this.heart = hs;
+    await wait(500);
+    for (let i = 0; i < 3; i++) {
+      if (i === 2) {
+        hs.tremble = true;
+        sfx.heartbeat(true);
+        hs.beatAt = performance.now();
+        await wait(420);
+        sfx.heartbeat(true);
+        hs.beatAt = performance.now();
+        await wait(520);
+        hs.tremble = false;
+      } else {
+        sfx.heartbeat(i > 0);
+        hs.beatAt = performance.now();
+        await wait(i === 0 ? 380 : 300);
+      }
+      if (i < beats) {
+        hs.filledAt.push(performance.now());
+        sfx.heartFill(i);
+        const c = this.center(target);
+        this.particles.push(...Array.from({ length: 8 }, () => ({ x: c.x + (i - 1) * 46, y: c.y - 78, vx: (Math.random() - 0.5) * 140, vy: -40 - Math.random() * 90, color: '#ff8ab0', born: performance.now(), life: 500, size: 4 })));
+        await wait(i === 2 ? 300 : 520);
+      } else {
+        hs.brokeAt = performance.now();
+        sfx.heartBreak();
+        await wait(700);
+        return;
+      }
+    }
+  }
+
+  // It joins: a pink flash, a shower of hearts and sparks, and it hops for joy.
+  private scoutJoin(target: Battler): void {
+    this.flashColor = '#ffb0d0';
+    this.flashAt = performance.now();
+    sfx.sparkle();
+    this.joyAt.set(target, performance.now());
+    this.burst(target, '#ff8ab0', 30, true);
+    this.burst(target, '#fff0a0', 20);
+    const c = this.center(target);
+    for (let i = 0; i < 5; i++) this.floaters.push({ x: c.x + (i - 2) * 30, y: c.y - 40 - (i % 2) * 20, text: '♥', color: '#ff6a9a', born: performance.now() + i * 90 });
+    this.cheerAt = performance.now();
+    setTimeout(() => { if (this.heart?.target === target) this.heart = null; }, 1400);
+  }
+
+  // It turns away: shakes its head, and the hearts go.
+  private scoutFail(target: Battler): void {
+    this.refuseAt.set(target, performance.now());
+    setTimeout(() => { if (this.heart?.target === target) this.heart = null; this.highlight = null; }, 900);
   }
 
   // --- commands ---------------------------------------------------------------------------
@@ -775,4 +911,13 @@ export function wait(ms: number): Promise<void> {
 function hashf(n: number): number {
   const x = Math.sin(n * 12.9898) * 43758.5453;
   return x - Math.floor(x);
+}
+
+// A heart, centred on (x, y), about 2r across.
+function heartPath(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x, y + r * 0.95);
+  ctx.bezierCurveTo(x - r * 1.5, y - r * 0.1, x - r * 0.9, y - r * 1.25, x, y - r * 0.45);
+  ctx.bezierCurveTo(x + r * 0.9, y - r * 1.25, x + r * 1.5, y - r * 0.1, x, y + r * 0.95);
+  ctx.closePath();
 }

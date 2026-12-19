@@ -130,6 +130,12 @@ export const sfx = {
     for (let i = 0; i < 6; i++) tone(300 + i * 120, 0.07, 'square', 0.04, 1, i * 0.05);
   },
   scout: () => { [330, 392, 494].forEach((f, i) => tone(f, 0.1, 'square', 0.035, 1, i * 0.08)); },
+  // The scout: each ally's show of strength a step higher, then the wild one's heartbeats.
+  scoutShow: (i: number) => { const f = 294 * Math.pow(2, (i * 4) / 12); tone(f, 0.09, 'square', 0.035); tone(f * 1.5, 0.12, 'square', 0.03, 1, 0.07); },
+  heartbeat: (fast = false) => { tone(70, 0.14, 'sine', 0.35, 0.6); tone(62, 0.16, 'sine', 0.28, 0.6, fast ? 0.12 : 0.17); },
+  heartFill: (i: number) => { const f = [523, 659, 784][i] ?? 784; tone(f, 0.12, 'triangle', 0.09); tone(f * 2, 0.18, 'triangle', 0.04, 1, 0.06); },
+  heartBreak: () => { tone(520, 0.12, 'square', 0.04, 0.8); tone(330, 0.45, 'square', 0.035, 0.45, 0.12); },
+  sparkle: () => { [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(f, 0.16, 'triangle', 0.05, 1, i * 0.06)); },
   run: () => { for (let i = 0; i < 4; i++) tone(600 - i * 100, 0.06, 'square', 0.03, 1, i * 0.05); },
   // The roguelike's jingles.
   join: () => play({ type: 'title' }),
