@@ -75,12 +75,43 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
 .sk.none { background: transparent; color: #889; border: 1px dashed #556; }
 .det-next, .det-desc { margin-top: 0.3em; color: #ccd; font-size: 0.9em; }
 
-#pad { display: none; width: min(100%, 720px); justify-content: space-between; align-items: center; padding: 6px 12px; touch-action: none; }
-@media (pointer: coarse) { #pad { display: flex; } #help { display: none; } }
-#pad button { font: inherit; background: #2a2a3a; color: #eee; border: 2px solid #556; border-radius: 10px; touch-action: none; }
-#pad button:active { background: #445; }
-.dpad { display: grid; grid-template: repeat(3, 52px) / repeat(3, 52px); }
-.dpad .up { grid-area: 1 / 2; } .dpad .left { grid-area: 2 / 1; } .dpad .right { grid-area: 2 / 3; } .dpad .down { grid-area: 3 / 2; }
-.ab { display: flex; gap: 14px; }
-.ab button { width: 70px; height: 70px; border-radius: 50%; font-size: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.ab small { font-size: 10px; }
+/* On-screen pad (touch screens). Upright: under the screen, cross key left, A/B right. Sideways: the
+   cross key at the screen's left and the buttons at its right, the screen as large as the height lets it be. */
+#pad { --cell: min(56px, 17vw); display: none; width: min(100%, 720px); justify-content: space-between; align-items: center; padding: 8px 14px; touch-action: none; }
+@media (pointer: coarse) { #pad { display: flex; } #help { display: none; } html, body { -webkit-touch-callout: none; } }
+#pad button { font: inherit; touch-action: none; -webkit-tap-highlight-color: transparent; }
+/* One round key: the whole square takes the thumb, and sliding it round changes the direction. */
+.dpad { position: relative; display: grid; grid-template: repeat(3, var(--cell)) / repeat(3, var(--cell)); touch-action: none; isolation: isolate; }
+.dpad::before { content: ''; position: absolute; inset: 2%; border-radius: 50%; background: #1c1c28; border: 1px solid #3a3a4c; z-index: -1; }
+.dpad span { display: flex; align-items: center; justify-content: center; color: #c8c8dc; font-size: calc(var(--cell) * 0.34); background: #2c2c3a; border: 1px solid #44445a; pointer-events: none; }
+.dpad .up { grid-area: 1 / 2; border-radius: 10px 10px 0 0; border-bottom: none; }
+.dpad .down { grid-area: 3 / 2; border-radius: 0 0 10px 10px; border-top: none; }
+.dpad .left { grid-area: 2 / 1; border-radius: 10px 0 0 10px; border-right: none; }
+.dpad .right { grid-area: 2 / 3; border-radius: 0 10px 10px 0; border-left: none; }
+.dpad .hub { grid-area: 2 / 2; border: none; }
+.dpad span.on { background: #4a4a68; color: #ffe080; }
+/* A (決定) large and up at the right, B (もどる・メニュー) below it at the left, as on a game pad. */
+.ab { display: grid; grid-template-columns: calc(var(--cell) * 1.15) calc(var(--cell) * 1.35); grid-template-rows: calc(var(--cell) * 1.25) calc(var(--cell) * 1.25); grid-template-areas: '. a' 'b .'; align-items: center; justify-items: center; }
+.ab button { border-radius: 50%; border: 1px solid #44445a; color: #e8e8f4; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; padding: 0; }
+.ab .a { grid-area: a; width: calc(var(--cell) * 1.3); height: calc(var(--cell) * 1.3); background: #5a3040; border-color: #a05070; }
+.ab .b { grid-area: b; width: calc(var(--cell) * 1.1); height: calc(var(--cell) * 1.1); background: #4a4020; border-color: #908040; }
+.ab b { font-size: calc(var(--cell) * 0.38); }
+.ab small { font-size: calc(var(--cell) * 0.19); color: #d0d0e0; white-space: nowrap; }
+.ab button.down { filter: brightness(1.5); transform: scale(0.94); }
+
+/* Sideways on a touch screen. */
+@media (pointer: coarse) and (orientation: landscape) {
+  html, body { overflow: hidden; }
+  #app {
+    --cell: min(54px, 15dvh, 7.2vw);
+    --side: calc(var(--cell) * 3 + 16px);
+    height: 100dvh; padding: 6px max(6px, env(safe-area-inset-right)) 6px max(6px, env(safe-area-inset-left));
+    display: grid; grid-template-columns: var(--side) minmax(0, 1fr) var(--side); grid-template-areas: 'dpad screen ab';
+    align-items: center; justify-items: center; gap: 0;
+  }
+  #screen { grid-area: screen; width: min(100%, calc((100dvh - 12px) * 720 / 528)); }
+  #pad { display: contents; --cell: inherit; }
+  .dpad { grid-area: dpad; }
+  .ab { grid-area: ab; grid-template-columns: calc(var(--cell) * 1.35) calc(var(--cell) * 1.35); }
+  #mute { position: fixed; top: max(6px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); bottom: auto; transform: none; margin: 0; }
+}

@@ -72,19 +72,60 @@ window.addEventListener('keyup', (e) => {
 });
 window.addEventListener('blur', () => held.clear());
 
-// On-screen pad (shown on touch screens).
-for (const btn of document.querySelectorAll<HTMLButtonElement>('#pad [data-k]')) {
-  const k = btn.dataset.k as 'up' | 'down' | 'left' | 'right' | 'ok' | 'back';
-  const dirKey = ['up', 'down', 'left', 'right'].includes(k);
+// On-screen pad (shown on touch screens). The cross key is one round key: where the thumb is, from its centre, is the
+// direction, and sliding round it turns without lifting.
+type PadKey = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back';
+const dpad = document.querySelector<HTMLElement>('#pad .dpad')!;
+let padDir: PadKey | null = null;
+let padPointer: number | null = null;
+function setPadDir(k: PadKey | null): void {
+  if (k === padDir) return;
+  if (padDir) held.delete(padDir);
+  padDir = k;
+  for (const el of dpad.querySelectorAll<HTMLElement>('[data-k]')) el.classList.toggle('on', el.dataset.k === k);
+  if (!k) return;
+  held.add(k);
+  if (!uiBusy() && !busy) tapped = k;
+  press(k);
+}
+function dirAt(e: PointerEvent): PadKey | null {
+  const r = dpad.getBoundingClientRect();
+  const dx = e.clientX - (r.left + r.width / 2);
+  const dy = e.clientY - (r.top + r.height / 2);
+  // (a small dead spot in the middle, so resting the thumb there does nothing)
+  if (Math.hypot(dx, dy) < r.width * 0.12) return null;
+  return Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'up' : 'down';
+}
+dpad.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  padPointer = e.pointerId;
+  try { dpad.setPointerCapture(e.pointerId); } catch { /* (a pointer already gone) */ }
+  setPadDir(dirAt(e));
+});
+dpad.addEventListener('pointermove', (e) => {
+  if (e.pointerId === padPointer) setPadDir(dirAt(e));
+});
+const padUp = (e: PointerEvent) => {
+  if (e.pointerId !== padPointer) return;
+  padPointer = null;
+  setPadDir(null);
+};
+dpad.addEventListener('pointerup', padUp);
+dpad.addEventListener('pointercancel', padUp);
+dpad.addEventListener('contextmenu', (e) => e.preventDefault());
+window.addEventListener('blur', () => { padPointer = null; setPadDir(null); });
+for (const btn of document.querySelectorAll<HTMLButtonElement>('#pad .ab [data-k]')) {
+  const k = btn.dataset.k as PadKey;
   btn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    btn.setPointerCapture(e.pointerId);
-    if (dirKey) { held.add(k); if (!uiBusy() && !busy) tapped = k; }
+    try { btn.setPointerCapture(e.pointerId); } catch { /* (a pointer already gone) */ }
+    btn.classList.add('down');
     press(k);
   });
-  const up = () => held.delete(k);
+  const up = () => btn.classList.remove('down');
   btn.addEventListener('pointerup', up);
   btn.addEventListener('pointercancel', up);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 document.getElementById('mute')!.addEventListener('click', (e) => {
   setMuted(!isMuted());
