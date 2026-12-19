@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>モンスター一覧</title>
+<meta name="claude:search" content="A browsable list of every monster in an original monster-taming RPG: 733 species (400 originals, most with one elemental form), each drawn as a small voxel sprite. Filter by family, rank and elemental form, search by name or skill, and open a card to see stats, skills, where it lives and how to breed it. Like a creature encyclopedia or bestiary in a retro Japanese RPG.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#101428;--win:#1b2242;--line:#e8ecff;--ink:#eef0ff;--dim:#9aa3cc;--gold:#ffd25a;--red:#ff7a6a;--blue:#7ac8ff}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:80px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,"Hiragino Sans","Yu Gothic UI",sans-serif;overflow-x:clip}
+h1,h2,h3,b,.no,.st,figcaption,.card,select,input,button{font-family:"DotGothic16",system-ui,sans-serif}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+header{background:linear-gradient(#2a3a8a,#151a3a);border-bottom:4px solid var(--line)}
+header .in{max-width:1240px;margin:auto;display:grid;gap:12px}
+h1{font-size:clamp(32px,6vw,52px);line-height:1.05;margin:0;color:var(--gold);text-shadow:3px 3px 0 #000}
+.lead{margin:0;color:var(--ink);max-width:62ch}
+.lead b{color:var(--gold);font-size:1.15em}
+#hero{display:flex;gap:4px;overflow-x:auto;padding:0 0 4px;margin-top:-18px;scroll-snap-type:x proximity}
+#hero figure{margin:0;flex:none;width:clamp(76px,9.5vw,118px);text-align:center;cursor:pointer;scroll-snap-align:start}
+#hero canvas{width:100%;image-rendering:pixelated;filter:drop-shadow(0 4px 0 rgba(0,0,0,.45))}
+#hero figcaption{font-size:13px;color:var(--dim)}
+#hero figure:hover figcaption{color:var(--gold)}
+.bar{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:2px solid #2c3566}
+.bar .in{max-width:1240px;margin:auto;padding:10px max(4vw,16px);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input,select,.btn{font-size:16px;min-height:44px;background:var(--win);color:var(--ink);border:2px solid var(--line);border-radius:6px;padding:0 10px}
+input{flex:1 1 180px}
+select{flex:0 1 auto}
+.btn{cursor:pointer}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.count{margin-left:auto;color:var(--dim);font-size:14px;white-space:nowrap}
+.count b{color:var(--gold);font-size:18px}
+main{max-width:1240px;margin:auto;padding:16px max(4vw,16px) 48px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.card{display:grid;justify-items:center;gap:2px;padding:8px 6px 10px;background:var(--win);color:var(--ink);border:2px solid #3a4580;border-radius:8px;cursor:pointer;font-size:15px;text-align:center}
+.card:hover{border-color:var(--gold)}
+.card canvas{width:96px;height:auto;aspect-ratio:48/64;image-rendering:pixelated;transform:scale(var(--k,1));transform-origin:50% 90%}
+.card b{font-weight:400;font-size:16px;line-height:1.2}
+.no{font-size:12px;color:var(--dim);justify-self:start}
+.st{color:var(--gold);font-size:13px;letter-spacing:1px;margin:0}
+.st i{color:#3a4170;font-style:normal}
+.meta{font-size:13px;color:var(--dim);display:flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:center}
+.vt{display:inline-block;padding:0 6px;border-radius:4px;background:var(--vc);font-size:12px;line-height:1.6;outline:1px solid rgba(255,255,255,.35)}
+.vt.base{background:#3a4170;color:var(--ink);text-shadow:none}
+.weak,.res{font-size:12px;padding:0 6px;border-radius:4px;line-height:1.6}
+.weak{background:#5a1f1a;color:#ffb0a0}.res{background:#163a5a;color:#a8dcff}
+.empty{grid-column:1/-1;text-align:center;color:var(--dim);padding:40px 0}
+dialog{width:min(640px,calc(100% - 24px));max-height:calc(100% - 24px);padding:0;background:var(--win);color:var(--ink);border:3px solid var(--line);border-radius:10px;box-shadow:0 0 0 4px #000}
+dialog::backdrop{background:rgba(4,6,16,.7)}
+#close{position:sticky;top:8px;float:right;margin:8px 8px 0 0;z-index:1}
+#dbody{padding:16px 20px 24px}
+.dtop{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center}
+#dspr{width:144px;image-rendering:pixelated;background:radial-gradient(#2f3a78,#1b2242 70%);border-radius:8px}
+h2{margin:0;font-size:32px;line-height:1.1;font-weight:400;color:var(--gold)}
+.dtop .meta{justify-content:flex-start;margin:4px 0 0}
+.desc{margin:12px 0 0}
+h3{font-weight:400;font-size:17px;color:var(--gold);margin:18px 0 6px;border-bottom:1px solid #3a4580}
+.bars{display:grid;grid-template-columns:4.5em 1fr 2.5em;gap:4px 8px;align-items:center;font-size:14px}
+.bars div{height:10px;background:#0d1124;border-radius:5px;overflow:hidden}
+.bars i{display:block;height:100%;background:linear-gradient(90deg,#4aa0ff,#7affc8)}
+.bars b{text-align:right;font-weight:400}
+ul{margin:0;padding:0;list-style:none}
+.sk li{display:grid;grid-template-columns:3.5em 1fr auto;gap:0 8px;padding:6px 0;border-bottom:1px dashed #333d70}
+.sk li span{color:var(--dim);font-size:14px}
+.sk li b{font-weight:400}
+.sk li em{font-style:normal;color:var(--blue);font-size:14px}
+.sk li small{grid-column:2/-1;color:var(--dim);font-size:13px}
+.sk li.sig b{color:var(--gold)}
+.sk li.sig small{color:#e8c870}
+.sk .evo{color:#9fe0b8}.sk .alt{color:#ffe9a8}.hint{font-size:13px;color:var(--dim);margin:0 0 6px}
+.sk li.tr b{color:#b8f0d0}
+.br li{padding:3px 0}.br li::before{content:"▶ ";color:var(--gold)}
+.forms{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}
+.forms button{background:#141a36;color:var(--ink);border:2px solid #3a4580;border-radius:6px;font-size:13px;padding:4px;cursor:pointer;display:grid;justify-items:center}
+.forms button:hover{border-color:var(--gold)}
+.forms canvas{width:64px;image-rendering:pixelated}
+footer{color:var(--dim);font-size:13px;text-align:center;padding:0 16px 32px}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+@media (max-width:600px){.count{margin-left:0;width:100%}#grid{grid-template-columns:repeat(auto-fill,minmax(108px,1fr))}.card canvas{width:76px}#dspr{width:104px}h2{font-size:26px}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="in">
+    <h1>モンスター一覧</h1>
+    <p class="lead">ぜんぶで <b id="total">733</b> 種。原種 <b id="nbase">400</b> 種と、炎・雪・雷・毒・闇・光・鋼・巨・風の どれかを まとった 変種 <b id="nvar">333</b> 種。カードを えらぶと 能力・とくぎ・体質・すみか・配合が 見られます。</p>
+    <div id="hero" aria-label="原種の モンスターたち"></div>
+  </div>
+</header>
+<div class="bar">
+  <div class="in">
+    <input id="q" type="search" placeholder="名前・とくぎで さがす" aria-label="名前・とくぎで さがす">
+    <select id="fam" aria-label="系統"><option value="">すべての系統</option></select>
+    <select id="var" aria-label="すがた"><option value="">すべての すがた</option></select>
+    <select id="rank" aria-label="ランク"><option value="">すべての★</option><option value="1">★1</option><option value="2">★2</option><option value="3">★3</option><option value="4">★4</option><option value="5">★5</option></select>
+    <select id="sort" aria-label="ならびかえ"><option value="no">図鑑順</option><option value="rank">ランク順</option><option value="hp">HP順</option><option value="atk">攻撃順</option><option value="def">守備順</option><option value="agi">素早さ順</option><option value="wis">賢さ順</option></select>
+    <button id="reset" class="btn" type="button">リセット</button>
+    <span class="count"><b id="count">733</b> 種を表示中</span>
+  </div>
+</div>
+<main><div id="grid"></div></main>
+<footer>能力は Lv1・配合の強さ+0 のときの値です。</footer>
+<dialog id="dlg" aria-label="モンスターの くわしい情報"><button id="close" class="btn" type="button">とじる</button><div id="dbody"></div></dialog>
+<script>/*DEX*/</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

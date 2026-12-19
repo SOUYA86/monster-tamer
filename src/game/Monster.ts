@@ -1,0 +1,287 @@
+import { FAMILY_RECIPES, GROWTH, KIT_MAX, LEARN, LEARN_MIN_LEVEL, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, baseOf, evolveAny, lineOf, speciesSet, variantOf, type Species, type Stats } from './data';
+
+// One monster: a wild one met in battle or one of the player's own.
+
+export type Tactic = 'free' | 'attack' | 'save' | 'heal';
+export const TACTIC_NAME: Record<Tactic, string> = {
+  free: 'おまかせ',
+  attack: 'こうげき重視',
+  save: 'MPを使わない',
+  heal: 'いのち優先',
+};
+
+export interface MonsterData {
+  uid: number;
+  species: string;
+  name: string;
+  level: number;
+  exp: number;
+  plus: number; // 配合で上がる強さの値
+  hp: number;
+  mp: number;
+  skills: string[]; // (unused; kept for old saves)
+  inherited: string[]; // old saves: skills taken over by breeding
+  traits?: string[]; // old saves: traits taken over by breeding
+  kit?: string[]; // old saves: the three skills and traits chosen at breeding
+  known?: string[]; // the skills and traits it has (eight at most), in the form it has them
+  pool?: string[]; // what it can still learn
+  pending?: string[]; // learned while it already had eight: waiting for the player to choose what to drop
+  tactic: Tactic;
+  generation: number;
+  bonus?: Partial<Stats>; // raised for good by the stat fruits
+}
+
+let nextUid = 1;
+export function setNextUid(n: number): void {
+  nextUid = Math.max(nextUid, n);
+}
+
+export function maxLevel(m: { species: string; plus: number }): number {
+  return Math.min(99, 25 + SPECIES_BY_ID[m.species].rank * 5 + m.plus);
+}
+
+export function expToNext(level: number): number {
+  return Math.floor(6 * Math.pow(level, 1.8));
+}
+
+export function statsOf(m: { species: string; level: number; plus: number; bonus?: Partial<Stats> }): Stats {
+  const sp = SPECIES_BY_ID[m.species];
+  const b = m.bonus ?? {};
+  const out = {} as Stats;
+  for (const k of Object.keys(GROWTH) as Array<keyof Stats>) {
+    const base = sp.base[k];
+    out[k] = Math.max(1, Math.floor((base + base * GROWTH[k] * (m.level - 1)) * (1 + m.plus / 40))) + (b[k] ?? 0);
+  }
+  return out;
+}
+
+// --- skills and traits: what it has, what it can learn -----------------------------------------------
+
+// The skills and traits it has now (an old save is brought over first).
+export function knownOf(m: MonsterData): string[] {
+  if (!m.known) migrate(m);
+  return m.known!;
+}
+export function skillsOf(m: MonsterData): string[] {
+  return knownOf(m).filter((id) => SKILLS[id]);
+}
+export function traitsOf(m: MonsterData): string[] {
+  return knownOf(m).filter((id) => TRAITS[id]);
+}
+export function poolOf(m: MonsterData): string[] {
+  if (!m.known) migrate(m);
+  return m.pool!;
+}
+
+// Whether it meets what learning `id` asks: its level, or (from level 2) the stat.
+export function meets(m: MonsterData, id: string, st: Stats = statsOf(m)): boolean {
+  const r = LEARN[id];
+  return m.level >= LEARN_MIN_LEVEL && (m.level >= r.lv || st[r.stat] >= r.need);
+}
+
+// An old save: what it had under the old rules (its species' own skills by level, what breeding gave it),
+// kept as far as eight go; the rest of its species' own is left to learn.
+function migrate(m: MonsterData): void {
+  const own = speciesSet(SPECIES_BY_ID[m.species]);
+  const old = [...(m.kit ?? []), ...(m.inherited ?? []), ...(m.traits ?? [])].filter((id) => SKILLS[id] || TRAITS[id]);
+  m.known = [];
+  m.pool = [];
+  for (const id of [own[0], ...old]) addKnown(m, id);
+  m.pool = own.filter((id) => !m.known!.some((k) => lineOf(k) === lineOf(id)));
+  learnNew(m, true);
+}
+
+
+
+function addKnown(m: MonsterData, id: string): boolean {
+  if (m.known!.some((k) => lineOf(k) === lineOf(id))) return false;
+  m.known!.push(evolveAny(id, m.level));
+  return true;
+}
+
+// Learns what it now can. A wild one (auto) that has no room drops what it learned earliest; one of the
+// player's waits in `pending` for the player to choose. Returns the messages.
+export function learnNew(m: MonsterData, auto = false): string[] {
+  const out: string[] = [];
+  const known = m.known!;
+  // What it has grows with its level.
+  for (let i = 0; i < known.length; i++) {
+    const up = evolveAny(known[i], m.level);
+    if (up === known[i]) continue;
+    out.push(SKILLS[up] ? `${m.name}の ${SKILLS[known[i]].name}が ${SKILLS[up].name}に 進化した！` : `${m.name}の 体質「${TRAITS[known[i]].name}」が「${TRAITS[up].name}」に 進化した！`);
+    known[i] = up;
+  }
+  const st = statsOf(m);
+  const ready = m.pool!.filter((id) => meets(m, id, st)).sort((a, b) => LEARN[a].lv - LEARN[b].lv);
+  for (const id of ready) {
+    m.pool = m.pool!.filter((x) => x !== id);
+    if (known.some((k) => lineOf(k) === lineOf(id)) || m.pending?.includes(id)) continue;
+    if (known.length >= KIT_MAX) {
+      if (auto) {
+        known.sort((a, b) => LEARN[a].lv - LEARN[b].lv);
+        known.shift();
+      } else {
+        (m.pending ??= []).push(id);
+        continue;
+      }
+    }
+    addKnown(m, id);
+    const now = known[known.length - 1];
+    if (!auto) out.push(SKILLS[now] ? `${m.name}は ${SKILLS[now].name}を おぼえた！` : `${m.name}は 体質「${TRAITS[now].name}」を 身につけた！`);
+  }
+  return out;
+}
+
+// The player's choice for something waiting to be learned: drop `drop` (one it has, or `id` itself) to make room.
+export function settleLearn(m: MonsterData, id: string, drop: string): string {
+  m.pending = (m.pending ?? []).filter((x) => x !== id);
+  const name = (x: string) => (SKILLS[x] ? SKILLS[x].name : `「${TRAITS[x].name}」`);
+  if (drop === id) return `${m.name}は ${name(id)}を おぼえるのを あきらめた。`;
+  m.known = knownOf(m).filter((x) => x !== drop);
+  addKnown(m, id);
+  return `${m.name}は ${name(drop)}を わすれて ${name(m.known[m.known.length - 1])}を おぼえた！`;
+}
+
+export function createMonster(speciesId: string, level: number, plus = 0): MonsterData {
+  const sp = SPECIES_BY_ID[speciesId];
+  const m: MonsterData = {
+    uid: nextUid++,
+    species: speciesId,
+    name: sp.name,
+    level,
+    exp: 0,
+    plus,
+    hp: 0,
+    mp: 0,
+    skills: [],
+    inherited: [],
+    tactic: 'free',
+    generation: 0,
+  };
+  // It is born knowing its species' first skill; the rest it learns by its level and stats.
+  const own = speciesSet(sp);
+  m.known = [];
+  addKnown(m, own[0]);
+  m.pool = own.slice(1);
+  learnNew(m, true);
+  const st = statsOf(m);
+  m.hp = st.hp;
+  m.mp = st.mp;
+  return m;
+}
+
+export function speciesOf(m: { species: string }): Species {
+  return SPECIES_BY_ID[m.species];
+}
+
+// Adds experience; returns the messages for each level gained (and skills learned).
+export function gainExp(m: MonsterData, amount: number): string[] {
+  const out: string[] = [];
+  if (m.level >= maxLevel(m)) return out;
+  m.exp += amount;
+  while (m.level < maxLevel(m) && m.exp >= expToNext(m.level)) {
+    m.exp -= expToNext(m.level);
+    const before = statsOf(m);
+    m.level++;
+    const after = statsOf(m);
+    m.hp += after.hp - before.hp;
+    m.mp += after.mp - before.mp;
+    out.push(`${m.name}は レベル${m.level}に あがった！`);
+    knownOf(m);
+    out.push(...learnNew(m));
+  }
+  if (m.level >= maxLevel(m)) m.exp = 0;
+  return out;
+}
+
+export function healFull(m: MonsterData): void {
+  const st = statsOf(m);
+  m.hp = st.hp;
+  m.mp = st.mp;
+}
+
+// --- breeding ---------------------------------------------------------------------
+
+export const BREED_LEVEL = 10;
+
+// The child: an exact recipe for the two species (by their original forms) first. Otherwise, when the
+// partner is a variant, the pedigree's own species in the partner's form. Otherwise a family recipe, or a
+// monster of the pedigree's family a rank above the parents; and a variant pedigree passes its form on.
+export function breedResult(pedigree: MonsterData, partner: MonsterData): Species {
+  const a = speciesOf(pedigree);
+  const b = speciesOf(partner);
+  const ba = baseOf(a);
+  const bb = baseOf(b);
+  const exact = SPECIES_RECIPES.find(([p, q]) => p === ba.id && q === bb.id);
+  if (!exact && b.variant) {
+    const v = variantOf(ba.id, b.variant);
+    if (v) return v;
+  }
+  let child: Species;
+  if (exact) child = SPECIES_BY_ID[exact[2]];
+  else {
+    const fam = FAMILY_RECIPES.find(([p, q]) => p === ba.family && q === bb.family);
+    if (fam) child = SPECIES_BY_ID[fam[2]];
+    else {
+      // Same family as the pedigree: a rank up from the parents' average (not past what that family has).
+      const want = Math.min(5, Math.floor((ba.rank + bb.rank) / 2) + 1);
+      const pool = SPECIES.filter((sp) => !sp.parent && sp.family === ba.family && sp.rank <= want && sp.rank < 5);
+      pool.sort((x, y) => y.rank - x.rank || (x.id === ba.id ? 1 : -1));
+      child = pool[0] ?? ba;
+    }
+  }
+  if (a.variant) return variantOf(child.id, a.variant) ?? child;
+  return child;
+}
+
+export function breedPlus(pedigree: MonsterData, partner: MonsterData): number {
+  return Math.min(99, Math.floor((pedigree.plus + partner.plus) / 2) + 1 + Math.floor((pedigree.level + partner.level) / 20));
+}
+
+// --- what the child takes over ------------------------------------------------------------
+// The child is born knowing what both parents know (grown, if both have it grown). Everything else either
+// parent knows, and everything the parents' species and its own species learn, it can learn as it grows.
+// A form's signature skill stays with that kind of form.
+export interface BreedPlan {
+  known: string[];
+  pool: string[];
+}
+export function breedPlan(pedigree: MonsterData, partner: MonsterData, child: Species): BreedPlan {
+  const label = child.variant ? VARIANT_BY_ID[child.variant].label : undefined;
+  const fits = (id: string) => !SKILLS[id]?.signature || SKILLS[id].signature === label;
+  const a = knownOf(pedigree).filter(fits);
+  const b = knownOf(partner).filter(fits);
+  const depth = (id: string) => {
+    let n = 0;
+    for (let x = lineOf(id); x !== id; x = (SKILL_EVOLVE[x] ?? TRAIT_EVOLVE[x])[1]) n++;
+    return n;
+  };
+  const known: string[] = [];
+  for (const id of a) {
+    const other = b.find((x) => lineOf(x) === lineOf(id));
+    if (other) known.push(depth(other) < depth(id) ? other : id);
+  }
+  // What it can learn: one of each line, in the form that comes soonest.
+  const cands = [...a, ...b].map(lineOf).concat(speciesSet(speciesOf(pedigree)), speciesSet(speciesOf(partner)), speciesSet(child)).filter(fits);
+  const best = new Map<string, string>();
+  for (const id of cands) {
+    const l = lineOf(id);
+    if (known.some((k) => lineOf(k) === l)) continue;
+    const cur = best.get(l);
+    if (!cur || LEARN[id].lv < LEARN[cur].lv) best.set(l, id);
+  }
+  const pool = [...best.values()].sort((x, y) => LEARN[x].lv - LEARN[y].lv);
+  return { known: known.slice(0, KIT_MAX), pool };
+}
+
+export function breed(pedigree: MonsterData, partner: MonsterData): MonsterData {
+  const child = breedResult(pedigree, partner);
+  const plus = breedPlus(pedigree, partner);
+  const plan = breedPlan(pedigree, partner, child);
+  const m = createMonster(child.id, 1, plus);
+  m.known = plan.known;
+  m.pool = plan.pool;
+  m.pending = [];
+  m.generation = Math.max(pedigree.generation, partner.generation) + 1;
+  return m;
+}

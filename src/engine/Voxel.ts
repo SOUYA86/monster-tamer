@@ -1,0 +1,869 @@
+import { type Facing, type Rgb, mix, paletteFor, parseHex } from './Color';
+
+// Characters as tiny 3D models: a 24 x 24 x 28 grid of colored cubes ("voxels")
+// that is drawn from an oblique bird's-eye camera and shaded by which way each
+// face points, then reduced to a 24 x 24 pixel sprite with an outline. Because
+// the model really is 3D, turning it to face any of the eight headings is
+// just a rotation -- no per-direction artwork.
+//
+// A model is made of named parts (a leg, an arm, a head, a tail...), each its
+// own grid with a pivot, so it can be posed: a pose moves, turns and squashes
+// individual parts (and the whole body), which is how the idle and attack
+// animations work. Every frame is built by posing the parts, merging them into
+// one grid and ray casting that.
+//
+// Model space (what the authoring helpers below use): x is to the character's
+// right, y is "forward" into the screen, z is up, and the character stands
+// with its feet on z = 0 at x = y = 0. Its front is -y, i.e. facing the camera
+// when it is heading down the map.
+
+// The models are described in units (24 x 24 x 28 of them, see VoxelModels.ts); each unit is RES
+// cubes across, so the shapes come out RES times as fine: rounder bodies, smoother outlines, and
+// shading that follows the curve instead of the blocks.
+export const RES = 2;
+export const NX = 24 * RES;
+export const NY = 24 * RES;
+export const NZ = 28 * RES;
+const HALF_X = NX / 2;
+const HALF_Y = NY / 2;
+const CELLS = NX * NY * NZ;
+
+const PIXELS = 24 * RES;
+// The rows a character's sprite has above its tile: the camera looks down, so a tall figure's head rises past the
+// top of a square image. (Items stay low, and square.)
+export const HEADROOM = 10 * RES;
+
+// Camera: looking down at this angle above the horizon.
+const ELEVATION = (36 * Math.PI) / 180;
+// The pixel row where the model's ground center (0, 0, 0) lands.
+const GROUND_ROW = 21 * RES;
+
+// Light comes from the upper left, a little toward the viewer.
+const LIGHT = (() => {
+  const l: [number, number, number] = [-0.45, -0.5, 0.75];
+  const len = Math.hypot(...l);
+  return l.map((v) => v / len) as [number, number, number];
+})();
+
+type Vec3 = [number, number, number];
+
+// How one part (or the whole figure, under the key '*') is moved this frame:
+// scale, then rotate (about x, then y, then z), then shift -- all about the
+// part's pivot (the ground center for '*'). Everything defaults to "no change".
+export interface PartPose {
+  dx?: number;
+  dy?: number;
+  dz?: number;
+  rx?: number;
+  ry?: number;
+  rz?: number;
+  sx?: number;
+  sy?: number;
+  sz?: number;
+}
+
+export type Pose = Record<string, PartPose>;
+
+interface Part {
+  name: string;
+  pivot: Vec3;
+  cells: Uint8Array;
+  // Bounds of the filled cells, in cell indices (inclusive); null if empty.
+  bounds: { i0: number; i1: number; j0: number; j1: number; k0: number; k1: number } | null;
+}
+
+export class Voxels {
+  readonly parts: Part[] = [];
+  // Called with a phase in [0, 1) -- looped -- for the always-on idle motion,
+  // and with attack progress in [0, 1] for the attack motion.
+  idle: (t: number) => Pose = () => ({});
+  attack: (t: number) => Pose = () => ({});
+  // While true, every shape is also drawn mirrored left/right, so one
+  // description makes a symmetric pair (ears, horns, eyes...).
+  private mirroring = false;
+  // While true, shapes are drawn mirrored *instead*, see pair().
+  private flipped = false;
+  // Multiplies every position and size passed to the shape helpers below, so a
+  // small creature can be described at its natural proportions and then drawn
+  // bigger. Sizes of painted details (w, h, d) are left alone.
+  scale = 1;
+  private current: Part;
+  private merged: Uint8Array | null = null;
+
+  constructor() {
+    this.current = this.newPart('body', [0, 0, 0]);
+  }
+
+  private newPart(name: string, pivot: Vec3): Part {
+    const part: Part = { name, pivot, cells: new Uint8Array(CELLS), bounds: null };
+    this.parts.push(part);
+    return part;
+  }
+
+  // Draws into the named part (created on first use). `pivot` is the point it
+  // turns about, in model coordinates.
+  part(name: string, pivot: Vec3, draw: () => void): void {
+    const previous = this.current;
+    const existing = this.parts.find((p) => p.name === name);
+    const k = this.scale * RES;
+    this.current = existing ?? this.newPart(name, [pivot[0] * k, pivot[1] * k, pivot[2] * k]);
+    draw();
+    this.current = previous;
+  }
+
+  // A left/right pair of parts, `name.R` (drawn as given, +x) and `name.L` (the
+  // same drawing mirrored), so the two sides can move independently.
+  pair(name: string, pivot: Vec3, draw: () => void): void {
+    this.part(`${name}.R`, pivot, draw);
+    this.flipped = true;
+    this.part(`${name}.L`, [-pivot[0], pivot[1], pivot[2]], draw);
+    this.flipped = false;
+  }
+
+  sym(draw: () => void): void {
+    this.mirroring = true;
+    draw();
+    this.mirroring = false;
+  }
+
+  private index(i: number, j: number, k: number): number {
+    return (k * NY + j) * NX + i;
+  }
+
+  private set(i: number, j: number, k: number, mat: string, part: Part = this.current): void {
+    if (i < 0 || j < 0 || k < 0 || i >= NX || j >= NY || k >= NZ) return;
+    part.cells[this.index(i, j, k)] = mat === '.' ? 0 : mat.charCodeAt(0);
+    part.bounds = null;
+    this.merged = null;
+  }
+
+  private fill(pred: (x: number, y: number, z: number) => boolean, mat: string): void {
+    for (let k = 0; k < NZ; k++) {
+      for (let j = 0; j < NY; j++) {
+        for (let i = 0; i < NX; i++) {
+          if (pred(i + 0.5 - HALF_X, j + 0.5 - HALF_Y, k + 0.5)) this.set(i, j, k, mat);
+        }
+      }
+    }
+  }
+
+  // Runs a shape once as given (or mirrored, inside pair()), and again mirrored
+  // if sym() is active.
+  private each(x: number, draw: (cx: number) => void): void {
+    const sign = this.flipped ? -1 : 1;
+    draw(x * sign);
+    if (this.mirroring && x !== 0) draw(-x * sign);
+  }
+
+  // An ellipsoid centered at (cx, cy, cz) with the given radii.
+  ell(cx: number, cy: number, cz: number, rx: number, ry: number, rz: number, mat: string): void {
+    const k = this.scale * RES;
+    [cx, cy, cz, rx, ry, rz] = [cx * k, cy * k, cz * k, rx * k, ry * k, rz * k];
+    this.each(cx, (ox) =>
+      this.fill((x, y, z) => ((x - ox) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2 <= 1, mat),
+    );
+  }
+
+  // An axis-aligned box between two corners.
+  box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, mat: string): void {
+    const k = this.scale * RES;
+    [x0, y0, z0, x1, y1, z1] = [x0 * k, y0 * k, z0 * k, x1 * k, y1 * k, z1 * k];
+    const sign = this.flipped ? -1 : 1;
+    const draw = (a: number, b: number): void => {
+      const lo = Math.min(a, b) * sign;
+      const hi = Math.max(a, b) * sign;
+      const xl = Math.min(lo, hi);
+      const xh = Math.max(lo, hi);
+      this.fill(
+        (x, y, z) => x >= xl && x <= xh && y >= Math.min(y0, y1) && y <= Math.max(y0, y1) && z >= z0 && z <= z1,
+        mat,
+      );
+    };
+    draw(x0, x1);
+    if (this.mirroring && !(x0 === -x1)) draw(-x0, -x1);
+  }
+
+  // An upright cylinder.
+  cyl(cx: number, cy: number, z0: number, z1: number, r: number, mat: string): void {
+    const k = this.scale * RES;
+    [cx, cy, z0, z1, r] = [cx * k, cy * k, z0 * k, z1 * k, r * k];
+    this.each(cx, (ox) => this.fill((x, y, z) => z >= z0 && z <= z1 && (x - ox) ** 2 + (y - cy) ** 2 <= r * r, mat));
+  }
+
+  // An upright cone: radius r at z0, shrinking to a point at z1 (which may be below z0: a cone hanging
+  // down, like a fang).
+  cone(cx: number, cy: number, z0: number, z1: number, r: number, mat: string): void {
+    const k = this.scale * RES;
+    [cx, cy, z0, z1, r] = [cx * k, cy * k, z0 * k, z1 * k, r * k];
+    if (z0 === z1) return;
+    const [lo, hi] = z0 < z1 ? [z0, z1] : [z1, z0];
+    this.each(cx, (ox) =>
+      this.fill((x, y, z) => {
+        if (z < lo || z > hi) return false;
+        const rr = r * (1 - (z - z0) / (z1 - z0));
+        return (x - ox) ** 2 + (y - cy) ** 2 <= rr * rr;
+      }, mat),
+    );
+  }
+
+  // The two sides a shape is drawn on: as given (or mirrored, inside pair()), and also the other
+  // side when sym() is active and the shape is not itself centered.
+  private sides(centered: boolean): number[] {
+    const s = this.flipped ? -1 : 1;
+    return this.mirroring && !centered ? [s, -s] : [s];
+  }
+
+  // A solid of revolution about the vertical axis through (cx, cy): `profile` is [height, radius]
+  // pairs from the bottom up, the radius in between worked out in a straight line. Bottles, bells...
+  lathe(cx: number, cy: number, profile: Array<[number, number]>, mat: string): void {
+    const k = this.scale * RES;
+    const prof = profile.map(([z, r]) => [z * k, r * k]);
+    [cx, cy] = [cx * k, cy * k];
+    this.each(cx, (ox) =>
+      this.fill((x, y, z) => {
+        if (z < prof[0][0] || z > prof[prof.length - 1][0]) return false;
+        let i = 0;
+        while (i < prof.length - 2 && z > prof[i + 1][0]) i++;
+        const [z0, r0] = prof[i];
+        const [z1, r1] = prof[i + 1];
+        const r = z1 === z0 ? r1 : r0 + ((r1 - r0) * (z - z0)) / (z1 - z0);
+        return (x - ox) ** 2 + (y - cy) ** 2 <= r * r;
+      }, mat),
+    );
+  }
+
+  // A thick straight rod from one point to another, with round ends.
+  rod(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r: number, mat: string): void {
+    const k = this.scale * RES;
+    [x0, y0, z0, x1, y1, z1, r] = [x0 * k, y0 * k, z0 * k, x1 * k, y1 * k, z1 * k, r * k];
+    const d: Vec3 = [x1 - x0, y1 - y0, z1 - z0];
+    const len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] || 1;
+    for (const s of this.sides(x0 === 0 && x1 === 0)) {
+      this.fill((x, y, z) => {
+        const p: Vec3 = [x * s - x0, y - y0, z - z0];
+        const t = Math.max(0, Math.min(1, (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) / len2));
+        return (p[0] - d[0] * t) ** 2 + (p[1] - d[1] * t) ** 2 + (p[2] - d[2] * t) ** 2 <= r * r;
+      }, mat);
+    }
+  }
+
+  // A limb: a rod whose thickness runs from r0 at the first point to r1 at the second, with round ends.
+  // An arm from shoulder to wrist, a leg from hip to ankle, a tail thinning out.
+  limb(x0: number, y0: number, z0: number, r0: number, x1: number, y1: number, z1: number, r1: number, mat: string): void {
+    const k = this.scale * RES;
+    [x0, y0, z0, r0, x1, y1, z1, r1] = [x0 * k, y0 * k, z0 * k, r0 * k, x1 * k, y1 * k, z1 * k, r1 * k];
+    const d: Vec3 = [x1 - x0, y1 - y0, z1 - z0];
+    const len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] || 1;
+    for (const s of this.sides(x0 === 0 && x1 === 0)) {
+      this.fill((x, y, z) => {
+        const p: Vec3 = [x * s - x0, y - y0, z - z0];
+        const t = Math.max(0, Math.min(1, (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) / len2));
+        const r = r0 + (r1 - r0) * t;
+        return (p[0] - d[0] * t) ** 2 + (p[1] - d[1] * t) ** 2 + (p[2] - d[2] * t) ** 2 <= r * r;
+      }, mat);
+    }
+  }
+
+  // A body: cross-sections stacked up the vertical axis through (cx, cy). `profile` is [height, half-width,
+  // half-depth, and optionally how far forward (+) or back (-) of the axis that section sits] from the bottom up;
+  // in between they follow a smooth curve through the sections given. Each cross-section is an ellipse squared off
+  // by `e` (2 is an ellipse; higher is boxier, still with round corners).
+  hull(cx: number, cy: number, profile: Array<[number, number, number, number?]>, mat: string, e = 2): void {
+    const k = this.scale * RES;
+    const prof = profile.map(([z, rx, ry, fwd]) => [z * k, rx * k, ry * k, -(fwd ?? 0) * k]);
+    [cx, cy] = [cx * k, cy * k];
+    const n = prof.length;
+    // A Catmull-Rom curve through the sections (the ends repeat themselves).
+    const at = (i: number, c: number, u: number): number => {
+      const p0 = prof[Math.max(0, i - 1)][c];
+      const p1 = prof[i][c];
+      const p2 = prof[i + 1][c];
+      const p3 = prof[Math.min(n - 1, i + 2)][c];
+      return 0.5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (3 * p1 - p0 - 3 * p2 + p3) * u * u * u);
+    };
+    this.each(cx, (ox) =>
+      this.fill((x, y, z) => {
+        if (z < prof[0][0] || z > prof[n - 1][0]) return false;
+        let i = 0;
+        while (i < n - 2 && z > prof[i + 1][0]) i++;
+        const u = (z - prof[i][0]) / (prof[i + 1][0] - prof[i][0] || 1);
+        const rx = at(i, 1, u);
+        const ry = at(i, 2, u);
+        if (rx <= 0 || ry <= 0) return false;
+        return Math.abs((x - ox) / rx) ** e + Math.abs((y - cy - at(i, 3, u)) / ry) ** e <= 1;
+      }, mat),
+    );
+  }
+
+  // A box with its edges and corners rounded off by `r`: hewn stone, a pack, a block of anything not razor sharp.
+  rbox(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r: number, mat: string): void {
+    const k = this.scale * RES;
+    [x0, y0, z0, x1, y1, z1, r] = [x0 * k, y0 * k, z0 * k, x1 * k, y1 * k, z1 * k, r * k];
+    const c: Vec3 = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
+    const h: Vec3 = [Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, Math.abs(z1 - z0) / 2];
+    r = Math.min(r, h[0], h[1], h[2]);
+    for (const s of this.sides(x0 === -x1)) {
+      this.fill((x, y, z) => {
+        const qx = Math.max(0, Math.abs(x * s - c[0]) - (h[0] - r));
+        const qy = Math.max(0, Math.abs(y - c[1]) - (h[1] - r));
+        const qz = Math.max(0, Math.abs(z - c[2]) - (h[2] - r));
+        return qx * qx + qy * qy + qz * qz <= r * r;
+      }, mat);
+    }
+  }
+
+  // A flat bar from one point to another, `w` wide (sideways, level with the ground) and `h` thick
+  // (the other way): a blade. With `tip`, the last stretch of that length narrows to a point.
+  beam(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, w: number, h: number, mat: string, tip = 0): void {
+    const k = this.scale * RES;
+    [x0, y0, z0, x1, y1, z1, w, h, tip] = [x0 * k, y0 * k, z0 * k, x1 * k, y1 * k, z1 * k, w * k, h * k, tip * k];
+    const len = Math.hypot(x1 - x0, y1 - y0, z1 - z0) || 1;
+    const d: Vec3 = [(x1 - x0) / len, (y1 - y0) / len, (z1 - z0) / len];
+    let side: Vec3 = [-d[1], d[0], 0];
+    const sl = Math.hypot(side[0], side[1]);
+    side = sl < 1e-6 ? [1, 0, 0] : [side[0] / sl, side[1] / sl, 0];
+    const up: Vec3 = [
+      d[1] * side[2] - d[2] * side[1],
+      d[2] * side[0] - d[0] * side[2],
+      d[0] * side[1] - d[1] * side[0],
+    ];
+    for (const s of this.sides(x0 === 0 && x1 === 0)) {
+      this.fill((x, y, z) => {
+        const p: Vec3 = [x * s - x0, y - y0, z - z0];
+        const t = p[0] * d[0] + p[1] * d[1] + p[2] * d[2];
+        if (t < 0 || t > len) return false;
+        let half = w / 2;
+        if (tip > 0 && t > len - tip) half *= (len - t) / tip;
+        return Math.abs(p[0] * side[0] + p[1] * side[1] + p[2] * side[2]) <= half &&
+          Math.abs(p[0] * up[0] + p[1] * up[1] + p[2] * up[2]) <= h / 2;
+      }, mat);
+    }
+  }
+
+  // Recolors the cubes of this part that already lie inside a box (e.g. the opening of a helmet).
+  tint(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, mat: string): void {
+    const k = this.scale * RES;
+    [x0, y0, z0, x1, y1, z1] = [x0 * k, y0 * k, z0 * k, x1 * k, y1 * k, z1 * k];
+    const part = this.current;
+    for (const s of this.sides(x0 === -x1)) {
+      const xl = Math.min(x0 * s, x1 * s);
+      const xh = Math.max(x0 * s, x1 * s);
+      for (let kk = 0; kk < NZ; kk++) {
+        for (let j = 0; j < NY; j++) {
+          for (let i = 0; i < NX; i++) {
+            const x = i + 0.5 - HALF_X;
+            const y = j + 0.5 - HALF_Y;
+            const z = kk + 0.5;
+            if (x < xl || x > xh || y < Math.min(y0, y1) || y > Math.max(y0, y1) || z < z0 || z > z1) continue;
+            if (part.cells[this.index(i, j, kk)]) this.set(i, j, kk, mat);
+          }
+        }
+      }
+    }
+  }
+
+  // Colors the cubes facing the front: for each column in the w x h window
+  // (left edge x, bottom z), the first solid cube seen from the front -- in
+  // whichever part it belongs to.
+  paintFront(x: number, z: number, mat: string, w = 1, h = 1): void {
+    x *= this.scale * RES;
+    z *= this.scale * RES;
+    w *= RES;
+    h *= RES;
+    const one = (left: number): void => {
+      for (let a = 0; a < w; a++) {
+        for (let b = 0; b < h; b++) {
+          const i = Math.floor(left + a + HALF_X);
+          const k = Math.floor(z + b);
+          if (i < 0 || i >= NX || k < 0 || k >= NZ) continue;
+          for (let j = 0; j < NY; j++) {
+            const owner = this.parts.find((p) => p.cells[this.index(i, j, k)]);
+            if (owner) {
+              this.set(i, j, k, mat, owner);
+              break;
+            }
+          }
+        }
+      }
+    };
+    const sign = this.flipped ? -1 : 1;
+    one(sign < 0 ? -x - w : x);
+    if (this.mirroring && x !== -w / 2) one(sign < 0 ? x : -x - w);
+  }
+
+  // Colors the topmost cube in each column of a w x d window (left edge x,
+  // front edge y).
+  paintTop(x: number, y: number, mat: string, w = 1, d = 1): void {
+    x *= this.scale * RES;
+    y *= this.scale * RES;
+    w *= RES;
+    d *= RES;
+    const one = (left: number): void => {
+      for (let a = 0; a < w; a++) {
+        for (let b = 0; b < d; b++) {
+          const i = Math.floor(left + a + HALF_X);
+          const j = Math.floor(y + b + HALF_Y);
+          if (i < 0 || i >= NX || j < 0 || j >= NY) continue;
+          for (let k = NZ - 1; k >= 0; k--) {
+            const owner = this.parts.find((p) => p.cells[this.index(i, j, k)]);
+            if (owner) {
+              this.set(i, j, k, mat, owner);
+              break;
+            }
+          }
+        }
+      }
+    };
+    const sign = this.flipped ? -1 : 1;
+    one(sign < 0 ? -x - w : x);
+    if (this.mirroring && x !== -w / 2) one(sign < 0 ? x : -x - w);
+  }
+
+  // All the parts merged, unposed.
+  get rest(): Uint8Array {
+    if (!this.merged) {
+      const out = new Uint8Array(CELLS);
+      for (const part of this.parts) {
+        for (let n = 0; n < CELLS; n++) if (part.cells[n]) out[n] = part.cells[n];
+      }
+      this.merged = out;
+    }
+    return this.merged;
+  }
+}
+
+function boundsOf(part: Part): NonNullable<Part['bounds']> | null {
+  if (part.bounds) return part.bounds;
+  let i0 = NX, i1 = -1, j0 = NY, j1 = -1, k0 = NZ, k1 = -1;
+  for (let k = 0; k < NZ; k++) {
+    for (let j = 0; j < NY; j++) {
+      for (let i = 0; i < NX; i++) {
+        if (!part.cells[(k * NY + j) * NX + i]) continue;
+        i0 = Math.min(i0, i); i1 = Math.max(i1, i);
+        j0 = Math.min(j0, j); j1 = Math.max(j1, j);
+        k0 = Math.min(k0, k); k1 = Math.max(k1, k);
+      }
+    }
+  }
+  part.bounds = i1 < 0 ? null : { i0, i1, j0, j1, k0, k1 };
+  return part.bounds;
+}
+
+// --- posing -------------------------------------------------------------------
+
+interface Xform {
+  c: Vec3; // pivot
+  t: Vec3;
+  s: Vec3;
+  r: number[]; // 3x3 rotation, row-major
+}
+
+function rotation(rx: number, ry: number, rz: number): number[] {
+  const [cx, sx] = [Math.cos(rx), Math.sin(rx)];
+  const [cy, sy] = [Math.cos(ry), Math.sin(ry)];
+  const [cz, sz] = [Math.cos(rz), Math.sin(rz)];
+  // R = Rz * Ry * Rx
+  return [
+    cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx,
+    sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx,
+    -sy, cy * sx, cy * cx,
+  ];
+}
+
+function xform(pose: PartPose | undefined, pivot: Vec3): Xform | null {
+  if (!pose) return null;
+  const s: Vec3 = [Math.max(0.05, pose.sx ?? 1), Math.max(0.05, pose.sy ?? 1), Math.max(0.05, pose.sz ?? 1)];
+  const t: Vec3 = [(pose.dx ?? 0) * RES, (pose.dy ?? 0) * RES, (pose.dz ?? 0) * RES];
+  const r = rotation(pose.rx ?? 0, pose.ry ?? 0, pose.rz ?? 0);
+  const identity =
+    s[0] === 1 && s[1] === 1 && s[2] === 1 && t[0] === 0 && t[1] === 0 && t[2] === 0 && !pose.rx && !pose.ry && !pose.rz;
+  return identity ? null : { c: pivot, t, s, r };
+}
+
+function forward(x: Xform, p: Vec3): Vec3 {
+  const d: Vec3 = [(p[0] - x.c[0]) * x.s[0], (p[1] - x.c[1]) * x.s[1], (p[2] - x.c[2]) * x.s[2]];
+  const r = x.r;
+  return [
+    x.c[0] + r[0] * d[0] + r[1] * d[1] + r[2] * d[2] + x.t[0],
+    x.c[1] + r[3] * d[0] + r[4] * d[1] + r[5] * d[2] + x.t[1],
+    x.c[2] + r[6] * d[0] + r[7] * d[1] + r[8] * d[2] + x.t[2],
+  ];
+}
+
+function inverse(x: Xform, p: Vec3): Vec3 {
+  const d: Vec3 = [p[0] - x.c[0] - x.t[0], p[1] - x.c[1] - x.t[1], p[2] - x.c[2] - x.t[2]];
+  const r = x.r; // transpose to undo the rotation
+  const u: Vec3 = [
+    r[0] * d[0] + r[3] * d[1] + r[6] * d[2],
+    r[1] * d[0] + r[4] * d[1] + r[7] * d[2],
+    r[2] * d[0] + r[5] * d[1] + r[8] * d[2],
+  ];
+  return [x.c[0] + u[0] / x.s[0], x.c[1] + u[1] / x.s[1], x.c[2] + u[2] / x.s[2]];
+}
+
+// Merges a model's parts, each moved by its entry in `pose` (and everything by
+// the '*' entry), into one grid. Later parts overwrite earlier ones where they
+// overlap.
+export function composePose(model: Voxels, pose: Pose): Uint8Array {
+  const global = xform(pose['*'], [0, 0, 0]);
+  if (!global && model.parts.every((p) => !xform(pose[p.name], p.pivot))) return model.rest;
+
+  const out = new Uint8Array(CELLS);
+  for (const part of model.parts) {
+    const local = xform(pose[part.name], part.pivot);
+    if (!local && !global) {
+      for (let n = 0; n < CELLS; n++) if (part.cells[n]) out[n] = part.cells[n];
+      continue;
+    }
+    const b = boundsOf(part);
+    if (!b) continue;
+    // Where the part's bounding box ends up, to limit the search.
+    let lo: Vec3 = [Infinity, Infinity, Infinity];
+    let hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (const ci of [b.i0, b.i1 + 1]) {
+      for (const cj of [b.j0, b.j1 + 1]) {
+        for (const ck of [b.k0, b.k1 + 1]) {
+          let p: Vec3 = [ci - HALF_X, cj - HALF_Y, ck];
+          if (local) p = forward(local, p);
+          if (global) p = forward(global, p);
+          lo = [Math.min(lo[0], p[0]), Math.min(lo[1], p[1]), Math.min(lo[2], p[2])];
+          hi = [Math.max(hi[0], p[0]), Math.max(hi[1], p[1]), Math.max(hi[2], p[2])];
+        }
+      }
+    }
+    const i0 = Math.max(0, Math.floor(lo[0] + HALF_X) - 1);
+    const i1 = Math.min(NX - 1, Math.ceil(hi[0] + HALF_X) + 1);
+    const j0 = Math.max(0, Math.floor(lo[1] + HALF_Y) - 1);
+    const j1 = Math.min(NY - 1, Math.ceil(hi[1] + HALF_Y) + 1);
+    const k0 = Math.max(0, Math.floor(lo[2]) - 1);
+    const k1 = Math.min(NZ - 1, Math.ceil(hi[2]) + 1);
+    for (let k = k0; k <= k1; k++) {
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          let p: Vec3 = [i + 0.5 - HALF_X, j + 0.5 - HALF_Y, k + 0.5];
+          if (global) p = inverse(global, p);
+          if (local) p = inverse(local, p);
+          const si = Math.floor(p[0] + HALF_X);
+          const sj = Math.floor(p[1] + HALF_Y);
+          const sk = Math.floor(p[2]);
+          if (si < 0 || sj < 0 || sk < 0 || si >= NX || sj >= NY || sk >= NZ) continue;
+          const mat = part.cells[(sk * NY + sj) * NX + si];
+          if (mat) out[(k * NY + j) * NX + i] = mat;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// --- ray casting ----------------------------------------------------------------
+
+interface Hit {
+  mat: number;
+  t: number;
+  // The face the ray came through, in model space (-1/0/1 per axis).
+  nx: number;
+  ny: number;
+  nz: number;
+  // The cube that was hit.
+  ci: number;
+  cj: number;
+  ck: number;
+}
+
+// A smooth surface normal at a hit cube: points away from the solid cubes
+// around it, so a rounded body shades as a gentle gradient instead of the
+// speckle that the raw (axis-aligned) face normals give.
+// The fourth number is how much of the neighbourhood is solid (about a half on a flat face, more in
+// a crease between two parts): the lighting darkens creases with it, a cheap ambient occlusion.
+// (the neighbourhood, in the order it is summed: each cube's offsets, its weight and its step in the grid)
+const NEAR = (() => {
+  const R = 2 * RES - 1;
+  const dx: number[] = [];
+  const dy: number[] = [];
+  const dz: number[] = [];
+  const w: number[] = [];
+  const at: number[] = [];
+  for (let z = -R; z <= R; z++) {
+    for (let y = -R; y <= R; y++) {
+      for (let x = -R; x <= R; x++) {
+        if (x === 0 && y === 0 && z === 0) continue;
+        dx.push(x);
+        dy.push(y);
+        dz.push(z);
+        w.push(1 / (x * x + y * y + z * z));
+        at.push((z * NY + y) * NX + x);
+      }
+    }
+  }
+  return { R, dx, dy, dz, w, at, n: dx.length };
+})();
+function smoothNormal(cells: Uint8Array, hit: Hit): [number, number, number, number] {
+  let gx = 0;
+  let gy = 0;
+  let gz = 0;
+  let solid = 0;
+  let total = 0;
+  const { R, dx, dy, dz, w, at, n } = NEAR;
+  const ci = hit.ci;
+  const cj = hit.cj;
+  const ck = hit.ck;
+  const here = (ck * NY + cj) * NX + ci;
+  if (ci >= R && cj >= R && ck >= R && ci < NX - R && cj < NY - R && ck < NZ - R) {
+    // (well inside the grid: every neighbour is in it)
+    total = n;
+    for (let q = 0; q < n; q++) {
+      if (!cells[here + at[q]]) continue;
+      solid++;
+      gx -= dx[q] * w[q];
+      gy -= dy[q] * w[q];
+      gz -= dz[q] * w[q];
+    }
+  } else {
+    for (let q = 0; q < n; q++) {
+      const i = ci + dx[q];
+      const j = cj + dy[q];
+      const k = ck + dz[q];
+      if (i < 0 || j < 0 || k < 0 || i >= NX || j >= NY || k >= NZ) continue;
+      total++;
+      if (!cells[here + at[q]]) continue;
+      solid++;
+      gx -= dx[q] * w[q];
+      gy -= dy[q] * w[q];
+      gz -= dz[q] * w[q];
+    }
+  }
+  const len = Math.hypot(gx, gy, gz);
+  const occ = total > 0 ? solid / total : 0.5;
+  if (len < 1e-6) return [hit.nx, hit.ny, hit.nz, occ];
+  return [gx / len, gy / len, gz / len, occ];
+}
+
+// Walks a ray (model-grid coordinates) through the cube grid and returns the
+// first filled cube, with the face it entered through.
+function trace(cells: Uint8Array, o: number[], d: number[]): Hit | null {
+  // (written out axis by axis, with no arrays made per ray: it is run for every pixel of every sprite)
+  let tmin = -Infinity;
+  let tmax = Infinity;
+  let entryAxis = 0;
+  const o0 = o[0];
+  const o1 = o[1];
+  const o2 = o[2];
+  const d0 = d[0];
+  const d1 = d[1];
+  const d2 = d[2];
+  const slab = (a: number, oa: number, da: number, size: number): boolean => {
+    if (Math.abs(da) < 1e-9) return oa >= 0 && oa < size;
+    let t1 = (0 - oa) / da;
+    let t2 = (size - oa) / da;
+    if (t1 > t2) {
+      const t = t1;
+      t1 = t2;
+      t2 = t;
+    }
+    if (t1 > tmin) {
+      tmin = t1;
+      entryAxis = a;
+    }
+    tmax = Math.min(tmax, t2);
+    return true;
+  };
+  if (!slab(0, o0, d0, NX) || !slab(1, o1, d1, NY) || !slab(2, o2, d2, NZ)) return null;
+  if (tmin > tmax) return null;
+
+  const t0 = tmin + 1e-6;
+  const p0 = o0 + d0 * t0;
+  const p1 = o1 + d1 * t0;
+  const p2 = o2 + d2 * t0;
+  let c0 = Math.min(NX - 1, Math.max(0, Math.floor(p0)));
+  let c1 = Math.min(NY - 1, Math.max(0, Math.floor(p1)));
+  let c2 = Math.min(NZ - 1, Math.max(0, Math.floor(p2)));
+  const s0 = d0 > 0 ? 1 : d0 < 0 ? -1 : 0;
+  const s1 = d1 > 0 ? 1 : d1 < 0 ? -1 : 0;
+  const s2 = d2 > 0 ? 1 : d2 < 0 ? -1 : 0;
+  const dt0 = s0 === 0 ? Infinity : Math.abs(1 / d0);
+  const dt1 = s1 === 0 ? Infinity : Math.abs(1 / d1);
+  const dt2 = s2 === 0 ? Infinity : Math.abs(1 / d2);
+  let n0 = s0 === 0 ? Infinity : t0 + (s0 > 0 ? c0 + 1 - p0 : p0 - c0) / Math.abs(d0);
+  let n1 = s1 === 0 ? Infinity : t0 + (s1 > 0 ? c1 + 1 - p1 : p1 - c1) / Math.abs(d1);
+  let n2 = s2 === 0 ? Infinity : t0 + (s2 > 0 ? c2 + 1 - p2 : p2 - c2) / Math.abs(d2);
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  if (entryAxis === 0) nx = -(s0 || 1);
+  else if (entryAxis === 1) ny = -(s1 || 1);
+  else nz = -(s2 || 1);
+  let t = t0;
+  for (let n = 0; n < 220; n++) {
+    const mat = cells[(c2 * NY + c1) * NX + c0];
+    if (mat) return { mat, t, nx, ny, nz, ci: c0, cj: c1, ck: c2 };
+    if (n0 <= n1 && n0 <= n2) {
+      // (ties go to the lower axis, as they always have)
+      if (n0 > tmax) return null;
+      c0 += s0;
+      if (c0 < 0 || c0 >= NX) return null;
+      t = n0;
+      n0 += dt0;
+      nx = -s0;
+      ny = 0;
+      nz = 0;
+    } else if (n1 <= n2) {
+      if (n1 > tmax) return null;
+      c1 += s1;
+      if (c1 < 0 || c1 >= NY) return null;
+      t = n1;
+      n1 += dt1;
+      nx = 0;
+      ny = -s1;
+      nz = 0;
+    } else {
+      if (n2 > tmax) return null;
+      c2 += s2;
+      if (c2 < 0 || c2 >= NZ) return null;
+      t = n2;
+      n2 += dt2;
+      nx = 0;
+      ny = 0;
+      nz = -s2;
+    }
+  }
+  return null;
+}
+
+// Shadows lean toward a deep violet and highlights toward a warm white, as a painter shades: the colours stay rich
+// in the dark instead of going to grey.
+const SHADE: Rgb = [22, 14, 54];
+const SHINE: Rgb = [255, 246, 216];
+// The materials that are metal (steel, gold, and the hero's armor and weapon): they flash where they face the light.
+const METAL = new Set(['t', 'i', 'y', 'Q', 'U', 'V', 'P', 'W']);
+// A second, faint light from behind on the right picks out the edge that the main light leaves dark.
+const RIM = (() => {
+  const l: [number, number, number] = [0.62, 0.5, 0.3];
+  const len = Math.hypot(...l);
+  return l.map((v) => v / len) as [number, number, number];
+})();
+
+// The colour of a surface that the light reaches with the given intensity (0.35 facing away to 1.15
+// facing it): seven steps from shadow to highlight, the middle one being the colour itself, so the
+// shading rounds off smoothly instead of falling into three flat bands. Past 1.15 (metal, flashing) it goes on
+// toward white.
+function colorOf(palette: Record<string, string>, mat: string, intensity: number): Rgb {
+  const base = parseHex(palette[mat] ?? palette.b);
+  const steps = 7;
+  const t = Math.max(0, Math.min(1.34, (intensity - 0.35) / 0.8));
+  const m = (Math.round(t * (steps - 1)) - (steps - 1) / 2) / ((steps - 1) / 2); // -1 .. 1 (.. 1.67 for a flash)
+  return m < 0 ? mix(base, SHADE, -m * 0.5) : mix(base, SHINE, Math.min(0.75, m * 0.3));
+}
+
+// Draws a grid for one heading (components -1..1; (0, 1) is "down", i.e.
+// toward the viewer) into a TILE_SIZE canvas, tinted by the monster's color. `headroom` and `footroom` are rows
+// added above and below the square. With `shadow`, the floor under the figure is darkened where it stands (or
+// hovers) over it.
+export function renderCells(cells: Uint8Array, base: string, facing: Facing, tints?: Record<string, string>, headroom = 0, footroom = 0, shadow = false): HTMLCanvasElement {
+  const fx = Math.sign(facing.dx);
+  const fy = Math.sign(facing.dy);
+  // Map "down" is toward the camera, which is model -y.
+  const yaw = Math.atan2(-fy, fx) + Math.PI / 2;
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  const ce = Math.cos(ELEVATION);
+  const se = Math.sin(ELEVATION);
+  const palette = { ...paletteFor(base), ...tints };
+
+  const rows = PIXELS + headroom + footroom;
+  const color: Array<Rgb | null> = new Array(PIXELS * rows).fill(null);
+  const depth = new Array<number>(PIXELS * rows).fill(Infinity);
+  // The floor in the figure's shade: what lies straight under any part of it.
+  const shaded = new Uint8Array(PIXELS * rows);
+  let foot: Uint8Array | null = null;
+  if (shadow) {
+    foot = new Uint8Array(NX * NY);
+    for (let n = 0; n < CELLS; n++) if (cells[n]) foot[n % (NX * NY)] = 1;
+  }
+  const under = (x: number, y: number): boolean => {
+    const i = Math.floor(x);
+    const j = Math.floor(y);
+    return !!foot && i >= 0 && j >= 0 && i < NX && j < NY && foot[j * NX + i] === 1;
+  };
+
+  for (let py = 0; py < rows; py++) {
+    for (let px = 0; px < PIXELS; px++) {
+      const u = px + 0.5 - PIXELS / 2;
+      const v = GROUND_ROW + headroom - py;
+      // Ray from far in front of the model, heading into the scene (world
+      // space), rotated into the model's own frame.
+      const t = -60 * RES;
+      const wx = u;
+      const wy = v * se + t * ce;
+      const wz = v * ce - t * se;
+      const dwy = ce;
+      const dwz = -se;
+      const o = [cy * wx + sy * wy + HALF_X, -sy * wx + cy * wy + HALF_Y, wz];
+      const d = [sy * dwy, cy * dwy, dwz];
+      const hit = trace(cells, o, d);
+      if (!hit) {
+        if (foot) {
+          // Where this ray meets the floor.
+          const s = -o[2] / d[2];
+          const gx = o[0] + d[0] * s;
+          const gy = o[1] + d[1] * s;
+          if (under(gx, gy) && under(gx - 1, gy) && under(gx + 1, gy) && under(gx, gy - 1) && under(gx, gy + 1)) shaded[py * PIXELS + px] = 1;
+        }
+        continue;
+      }
+      // Surface normal back in world space, for the lighting.
+      const [lnx, lny, lnz, occ] = smoothNormal(cells, hit);
+      const nwx = cy * lnx - sy * lny;
+      const nwy = sy * lnx + cy * lny;
+      const lambert = Math.max(0, nwx * LIGHT[0] + nwy * LIGHT[1] + lnz * LIGHT[2]);
+      const mat = String.fromCharCode(hit.mat);
+      const rim = Math.max(0, nwx * RIM[0] + nwy * RIM[1] + lnz * RIM[2]);
+      // A little sheen where the surface faces the light (a flash, on metal), the far edge lifted by the light
+      // behind, and the creases kept in shade.
+      const sheen = METAL.has(mat) ? 0.3 * Math.pow(lambert, 9) : 0.12 * Math.pow(lambert, 10);
+      const intensity = 0.35 + 0.8 * lambert + sheen + 0.16 * rim * rim * (1 - lambert) - Math.max(0, occ - 0.52) * 0.9;
+      color[py * PIXELS + px] = colorOf(palette, mat, intensity);
+      depth[py * PIXELS + px] = hit.t;
+    }
+  }
+
+  const at = (x: number, y: number): number => (x < 0 || y < 0 || x >= PIXELS || y >= rows ? -1 : y * PIXELS + x);
+  const finalColor = [...color];
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < PIXELS; x++) {
+      const i = y * PIXELS + x;
+      const neighbors = [at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1)];
+      const c = color[i];
+      if (!c) {
+        // Silhouette outline around the whole figure.
+        const solid = neighbors.find((n) => n >= 0 && color[n]);
+        if (solid !== undefined) finalColor[i] = mix(color[solid] as Rgb, SHADE, 0.72);
+      } else if (neighbors.some((n) => n >= 0 && color[n] && depth[n] < depth[i] - 3 * RES)) {
+        // A nearer part overlapping this one (an arm in front of the body):
+        // a dark seam along the edge.
+        finalColor[i] = mix(c, SHADE, 0.55);
+      }
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = PIXELS;
+  canvas.height = rows;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const image = ctx.createImageData(PIXELS, rows);
+    for (let i = 0; i < PIXELS * rows; i++) {
+      const c = finalColor[i];
+      if (!c) {
+        if (shaded[i]) image.data[i * 4 + 3] = 96;
+        continue;
+      }
+      image.data[i * 4] = c[0];
+      image.data[i * 4 + 1] = c[1];
+      image.data[i * 4 + 2] = c[2];
+      image.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+  return canvas;
+}
