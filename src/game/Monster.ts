@@ -273,9 +273,18 @@ export function breedPlan(pedigree: MonsterData, partner: MonsterData, child: Sp
   return { known: known.slice(0, KIT_MAX), pool };
 }
 
-// The species the child may be: what the two make together, or either parent's own.
-export function breedChoices(pedigree: MonsterData, partner: MonsterData): Species[] {
-  return [...new Set([breedResult(pedigree, partner), speciesOf(pedigree), speciesOf(partner)])];
+// The species the child may be: what the two make together -- with either as the pedigree, since that can make
+// another -- or either parent's own. Each with where it comes from (a parent's own species said as such).
+export type ChildFrom = 'cross' | 'reverse' | 'pedigree' | 'partner';
+export function breedChoices(pedigree: MonsterData, partner: MonsterData): Array<{ species: Species; from: ChildFrom }> {
+  const a = speciesOf(pedigree);
+  const b = speciesOf(partner);
+  const from = (sp: Species, made: ChildFrom): ChildFrom => (sp === a ? 'pedigree' : sp === b ? 'partner' : made);
+  const out: Array<{ species: Species; from: ChildFrom }> = [];
+  for (const [sp, f] of [[breedResult(pedigree, partner), 'cross'], [breedResult(partner, pedigree), 'reverse'], [a, 'pedigree'], [b, 'partner']] as const) {
+    if (!out.some((c) => c.species === sp)) out.push({ species: sp, from: from(sp, f) });
+  }
+  return out;
 }
 
 export function breed(pedigree: MonsterData, partner: MonsterData, child = breedResult(pedigree, partner)): MonsterData {
