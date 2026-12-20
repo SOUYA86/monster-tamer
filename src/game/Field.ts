@@ -247,7 +247,7 @@ export function drawTile(ctx: CanvasRenderingContext2D, map: FieldMap, tx: numbe
 
 // Trees and rocks are drawn with the figures, sorted by row, so they can stand in front of them.
 export function drawTall(ctx: CanvasRenderingContext2D, map: FieldMap, tx: number, ty: number, px: number, py: number): void {
-  if (map.tiles[ty]?.[tx] !== 'T') return;
+  if ((map.tiles[ty]?.[tx] ?? 'T') !== 'T') return;
   const terrain = map.area?.terrain;
   const cave = terrain === 'rock';
   const h = hash2(tx, ty, 4);
