@@ -183,11 +183,8 @@ export function gainExp(m: MonsterData, amount: number): string[] {
   m.exp += amount;
   while (m.level < maxLevel(m) && m.exp >= expToNext(m.level)) {
     m.exp -= expToNext(m.level);
-    const before = statsOf(m);
     m.level++;
-    const after = statsOf(m);
-    m.hp += after.hp - before.hp;
-    m.mp += after.mp - before.mp;
+    healFull(m); // (a level gained fills its HP and MP)
     out.push(`${m.name}は レベル${m.level}に あがった！`);
     knownOf(m);
     out.push(...learnNew(m));

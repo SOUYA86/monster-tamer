@@ -889,7 +889,9 @@ export class BattleScene {
       const lines = gainExp(b.data, each);
       if (lines.length) {
         sfx.levelup();
-        await say(lines);
+        this.shownHp.set(b, b.data.hp); // (filled up again)
+        this.paintStatus();
+        await say([...lines, 'HPと MPが 満タンに なった！']);
       }
       if (b.data.pending?.length) await onLearn?.(b.data);
     }
