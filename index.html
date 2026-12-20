@@ -8,8 +8,126 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>まもの使いの旅（試作）</title>
+    <style>
+      /* The loading screen. Here in the page itself, so it shows at once, before the game's files arrive. Its movements
+         are all transforms and fades: those keep going while the browser is busy starting the game. */
+      html, body { margin: 0; background: #101018; }
+      #boot { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; box-sizing: border-box; overflow: hidden; color: #fff; text-align: center; background: radial-gradient(circle at 50% 42%, #2c3a78 0, #171c3c 45%, #101018 80%); font: 15px/1.5 'DotGothic16', 'BIZ UDGothic', 'MS Gothic', 'Osaka-Mono', monospace; user-select: none; -webkit-user-select: none; touch-action: none; }
+      #boot .nest { position: relative; width: min(120px, 30vh); aspect-ratio: 20 / 24; margin-top: 4vh; }
+      #boot .nest::before { content: ''; position: absolute; inset: -30%; border-radius: 50%; background: radial-gradient(circle, rgba(255, 232, 150, 0.55), transparent 65%); animation: boot-glow 1.6s ease-in-out infinite alternate; }
+      #boot .egg { position: absolute; inset: 0; transform-origin: 50% 92%; animation: boot-rock 1.5s ease-in-out infinite; }
+      #boot .egg.near { animation-duration: 0.55s; }
+      #boot canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+      #boot .baby { visibility: hidden; }
+      #boot .bar { width: min(260px, 60vw); height: 12px; border: 2px solid #f0f0f0; border-radius: 4px; background: #080a18; overflow: hidden; }
+      #boot .bar i { display: block; height: 100%; background: #ffd860; transform: scaleX(0); transform-origin: 0 0; }
+      #boot p { margin: 0; }
+      #boot .tip { color: #aab4d8; font-size: 13px; }
+      #boot button { font: inherit; color: #fff; background: #5a3040; border: 1px solid #a05070; border-radius: 6px; padding: 8px 18px; }
+      #boot.hatch .egg { animation: none; }
+      #boot.hatch .baby { visibility: visible; animation: boot-baby 0.5s ease-out both; }
+      #boot.hatch .top { animation: boot-lid 0.6s ease-out both; }
+      #boot.hatch .nest::before { animation: boot-burst 0.6s ease-out both; }
+      #boot.out { opacity: 0; transition: opacity 0.3s; pointer-events: none; }
+      @keyframes boot-glow { from { opacity: 0.35; } to { opacity: 0.8; } }
+      @keyframes boot-rock { 0%, 50%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-7deg); } 20%, 40% { transform: rotate(7deg); } }
+      @keyframes boot-baby { 0% { transform: translateY(12%); } 60% { transform: translateY(-14%); } 100% { transform: translateY(-6%); } }
+      @keyframes boot-lid { to { transform: translate(55%, -75%) rotate(70deg); opacity: 0; } }
+      @keyframes boot-burst { 0% { opacity: 0.8; transform: scale(0.8); } 50% { opacity: 1; transform: scale(2.2); } 100% { opacity: 0.5; transform: scale(1.7); } }
+    </style>
   </head>
   <body>
+    <div id="boot">
+      <div class="nest"><div class="egg"><canvas class="baby" width="20" height="24"></canvas><canvas class="bottom" width="20" height="24"></canvas><canvas class="top" width="20" height="24"></canvas></div></div>
+      <p class="say">たまごを あたためています…</p>
+      <div class="bar" role="progressbar" aria-label="読み込み" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+      <p class="tip"></p>
+    </div>
+    <script>
+      // The loading screen: an egg that cracks as the game arrives, and hatches when it is ready.
+      // window.__boot: to(0..1) how far along; done() hatches, resolves once the game may show; fail() offers a retry.
+      (function () {
+        var el = document.getElementById('boot');
+        var q = function (s) { return el.querySelector(s); };
+        var ctx = function (s) { return q(s).getContext('2d'); };
+        var zig = [0, 1, 2, 1, 0, -1, 0, 1, 2, 1, 0, -1, 0, 1, 2, 1, 0, 1, 2, 1]; // the line it breaks along
+        var spots = [[5, 8, 2], [13, 6, 1.6], [14, 15, 2.3], [6, 18, 1.8], [9, 12, 1.3]];
+        var inside = function (x, y) { var ry = y < 13 ? 12 : 10; return Math.pow((x - 9.5) / 9, 2) + Math.pow((y - 13) / ry, 2) <= 1; };
+        function paint(p) {
+          var halves = [ctx('.top'), ctx('.bottom')];
+          halves.forEach(function (c) { c.clearRect(0, 0, 20, 24); });
+          for (var y = 0; y < 24; y++) for (var x = 0; x < 20; x++) {
+            if (!inside(x, y)) continue;
+            var line = 12 + zig[x];
+            var color = (x - 6) * (x - 6) + (y - 7) * (y - 7) < 5 ? '#ffffff' : x - 9.5 + (y - 13) * 0.8 > 7 ? '#d8bf90' : '#fff0cc';
+            spots.forEach(function (s) { if (Math.pow(x - s[0], 2) + Math.pow(y - s[1], 2) <= s[2] * s[2]) color = '#58b8a0'; });
+            if (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)) color = '#5a4030';
+            if (y === line && Math.abs(x - 9.5) < p * 10) color = '#5a4030';
+            halves.forEach(function (c, lower) { // (the line's own row is in both, so no gap shows as it rocks)
+              if (lower ? y < line : y > line) return;
+              c.fillStyle = color;
+              c.fillRect(x, y, 1, 1);
+            });
+          }
+        }
+        (function () {
+          var c = ctx('.baby');
+          for (var y = 5; y < 21; y++) for (var x = 3; x < 17; x++) {
+            var d = Math.pow((x - 9.5) / 6.5, 2) + Math.pow((y - 13) / 7.5, 2);
+            if (d <= 1) { c.fillStyle = d > 0.78 ? '#2c6a50' : y < 9 && x < 9 ? '#b8f0b0' : '#70d088'; c.fillRect(x, y, 1, 1); }
+          }
+          c.fillStyle = '#2c6a50'; c.fillRect(9, 3, 1, 3); c.fillRect(10, 2, 3, 1); c.fillRect(7, 3, 2, 1);
+          c.fillStyle = '#181828'; c.fillRect(7, 10, 1, 2); c.fillRect(12, 10, 1, 2); c.fillRect(9, 12, 2, 1);
+          c.fillStyle = '#ff9aa0'; c.fillRect(5, 12, 1, 1); c.fillRect(14, 12, 1, 1);
+        })();
+        var tips = [
+          '町に もどると、HPと MPが すっかり 回復します',
+          '牧場に あずけた まものにも、経験値が とどきます',
+          'エリアの いちばん 奥では、ぬしが 待っています',
+          '手合わせは、負けても ぜんめつに なりません',
+          '配合では、生まれる 子の 種族を えらべます',
+        ];
+        q('.tip').textContent = tips[Math.floor(Math.random() * tips.length)];
+        paint(0);
+        var at = 0;
+        var over = false;
+        var pause = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+        var boot = window.__boot = {
+          to: function (p) {
+            if (over) return;
+            at = Math.max(at, Math.min(1, p));
+            q('.bar i').style.transform = 'scaleX(' + at + ')';
+            q('.bar').setAttribute('aria-valuenow', String(Math.round(at * 100)));
+            paint(at);
+            if (at >= 0.7) { q('.egg').classList.add('near'); q('.say').textContent = 'もうすぐ うまれそう…！'; }
+          },
+          done: function () {
+            boot.to(1);
+            over = true;
+            return pause(200).then(function () {
+              q('.say').textContent = 'うまれた！';
+              el.classList.add('hatch');
+              return pause(650);
+            }).then(function () {
+              el.classList.add('out');
+              setTimeout(function () { el.remove(); }, 350);
+            });
+          },
+          fail: function () {
+            if (over) return;
+            over = true;
+            q('.say').textContent = 'うまく 読み込めませんでした。';
+            q('.tip').textContent = '電波の よい ところで、もういちど ためしてください';
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = 'もういちど';
+            b.onclick = function () { location.reload(); };
+            q('.bar').replaceWith(b);
+          },
+        };
+        window.addEventListener('error', function () { boot.fail(); });
+      })();
+    </script>
     <div id="app">
       <div id="screen">
         <canvas id="game-canvas"></canvas>

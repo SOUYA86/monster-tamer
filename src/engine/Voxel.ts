@@ -87,11 +87,21 @@ export class Voxels {
   // small creature can be described at its natural proportions and then drawn
   // bigger. Sizes of painted details (w, h, d) are left alone.
   scale = 1;
-  private current: Part;
+  private current!: Part;
   private merged: Uint8Array | null = null;
 
-  constructor() {
-    this.current = this.newPart('body', [0, 0, 0]);
+  // A model is only described here; its cubes are put together by ready(), the first time it is drawn. (All of them at
+  // once, as the game starts, would take many seconds and hundreds of megabytes.)
+  constructor(private build: ((m: Voxels) => void) | null) {}
+
+  ready(): this {
+    if (this.build) {
+      const build = this.build;
+      this.build = null;
+      this.current = this.newPart('body', [0, 0, 0]);
+      build(this);
+    }
+    return this;
   }
 
   private newPart(name: string, pivot: Vec3): Part {
@@ -137,10 +147,16 @@ export class Voxels {
     this.merged = null;
   }
 
-  private fill(pred: (x: number, y: number, z: number) => boolean, mat: string): void {
-    for (let k = 0; k < NZ; k++) {
-      for (let j = 0; j < NY; j++) {
-        for (let i = 0; i < NX; i++) {
+  // Fills the cubes `pred` says are inside a shape. Only those between (xa, ya, za) and (xb, yb, zb), given in either
+  // order, with `r` more on every side, are asked: the shape must lie within that.
+  private fill(xa: number, xb: number, ya: number, yb: number, za: number, zb: number, r: number, pred: (x: number, y: number, z: number) => boolean, mat: string): void {
+    const m = Math.abs(r) + 1; // (one to spare, for rounding)
+    const i0 = Math.max(0, Math.floor(Math.min(xa, xb) - m + HALF_X)), i1 = Math.min(NX - 1, Math.ceil(Math.max(xa, xb) + m + HALF_X));
+    const j0 = Math.max(0, Math.floor(Math.min(ya, yb) - m + HALF_Y)), j1 = Math.min(NY - 1, Math.ceil(Math.max(ya, yb) + m + HALF_Y));
+    const k0 = Math.max(0, Math.floor(Math.min(za, zb) - m)), k1 = Math.min(NZ - 1, Math.ceil(Math.max(za, zb) + m));
+    for (let k = k0; k <= k1; k++) {
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
           if (pred(i + 0.5 - HALF_X, j + 0.5 - HALF_Y, k + 0.5)) this.set(i, j, k, mat);
         }
       }
@@ -160,7 +176,7 @@ export class Voxels {
     const k = this.scale * RES;
     [cx, cy, cz, rx, ry, rz] = [cx * k, cy * k, cz * k, rx * k, ry * k, rz * k];
     this.each(cx, (ox) =>
-      this.fill((x, y, z) => ((x - ox) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2 <= 1, mat),
+      this.fill(ox - rx, ox + rx, cy - ry, cy + ry, cz - rz, cz + rz, 0, (x, y, z) => ((x - ox) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2 <= 1, mat),
     );
   }
 
@@ -175,6 +191,7 @@ export class Voxels {
       const xl = Math.min(lo, hi);
       const xh = Math.max(lo, hi);
       this.fill(
+        xl, xh, y0, y1, z0, z1, 0,
         (x, y, z) => x >= xl && x <= xh && y >= Math.min(y0, y1) && y <= Math.max(y0, y1) && z >= z0 && z <= z1,
         mat,
       );
@@ -187,7 +204,7 @@ export class Voxels {
   cyl(cx: number, cy: number, z0: number, z1: number, r: number, mat: string): void {
     const k = this.scale * RES;
     [cx, cy, z0, z1, r] = [cx * k, cy * k, z0 * k, z1 * k, r * k];
-    this.each(cx, (ox) => this.fill((x, y, z) => z >= z0 && z <= z1 && (x - ox) ** 2 + (y - cy) ** 2 <= r * r, mat));
+    this.each(cx, (ox) => this.fill(ox, ox, cy, cy, z0, z1, r, (x, y, z) => z >= z0 && z <= z1 && (x - ox) ** 2 + (y - cy) ** 2 <= r * r, mat));
   }
 
   // An upright cone: radius r at z0, shrinking to a point at z1 (which may be below z0: a cone hanging
@@ -198,7 +215,7 @@ export class Voxels {
     if (z0 === z1) return;
     const [lo, hi] = z0 < z1 ? [z0, z1] : [z1, z0];
     this.each(cx, (ox) =>
-      this.fill((x, y, z) => {
+      this.fill(ox, ox, cy, cy, lo, hi, r, (x, y, z) => {
         if (z < lo || z > hi) return false;
         const rr = r * (1 - (z - z0) / (z1 - z0));
         return (x - ox) ** 2 + (y - cy) ** 2 <= rr * rr;
@@ -219,8 +236,9 @@ export class Voxels {
     const k = this.scale * RES;
     const prof = profile.map(([z, r]) => [z * k, r * k]);
     [cx, cy] = [cx * k, cy * k];
+    const widest = Math.max(...prof.map(([, r]) => Math.abs(r)));
     this.each(cx, (ox) =>
-      this.fill((x, y, z) => {
+      this.fill(ox, ox, cy, cy, prof[0][0], prof[prof.length - 1][0], widest, (x, y, z) => {
         if (z < prof[0][0] || z > prof[prof.length - 1][0]) return false;
         let i = 0;
         while (i < prof.length - 2 && z > prof[i + 1][0]) i++;
@@ -239,7 +257,7 @@ export class Voxels {
     const d: Vec3 = [x1 - x0, y1 - y0, z1 - z0];
     const len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] || 1;
     for (const s of this.sides(x0 === 0 && x1 === 0)) {
-      this.fill((x, y, z) => {
+      this.fill(x0 * s, x1 * s, y0, y1, z0, z1, r, (x, y, z) => {
         const p: Vec3 = [x * s - x0, y - y0, z - z0];
         const t = Math.max(0, Math.min(1, (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) / len2));
         return (p[0] - d[0] * t) ** 2 + (p[1] - d[1] * t) ** 2 + (p[2] - d[2] * t) ** 2 <= r * r;
@@ -255,7 +273,7 @@ export class Voxels {
     const d: Vec3 = [x1 - x0, y1 - y0, z1 - z0];
     const len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] || 1;
     for (const s of this.sides(x0 === 0 && x1 === 0)) {
-      this.fill((x, y, z) => {
+      this.fill(x0 * s, x1 * s, y0, y1, z0, z1, Math.max(Math.abs(r0), Math.abs(r1)), (x, y, z) => {
         const p: Vec3 = [x * s - x0, y - y0, z - z0];
         const t = Math.max(0, Math.min(1, (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) / len2));
         const r = r0 + (r1 - r0) * t;
@@ -281,8 +299,12 @@ export class Voxels {
       const p3 = prof[Math.min(n - 1, i + 2)][c];
       return 0.5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (3 * p1 - p0 - 3 * p2 + p3) * u * u * u);
     };
+    // (the curve may swing past its sections, by a quarter of the widest at the most)
+    const most = (c: number): number => 1.25 * Math.max(...prof.map((p) => Math.abs(p[c])));
+    const wide = most(1);
+    const deep = most(2) + most(3);
     this.each(cx, (ox) =>
-      this.fill((x, y, z) => {
+      this.fill(ox - wide, ox + wide, cy - deep, cy + deep, prof[0][0], prof[n - 1][0], 0, (x, y, z) => {
         if (z < prof[0][0] || z > prof[n - 1][0]) return false;
         let i = 0;
         while (i < n - 2 && z > prof[i + 1][0]) i++;
@@ -303,7 +325,7 @@ export class Voxels {
     const h: Vec3 = [Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, Math.abs(z1 - z0) / 2];
     r = Math.min(r, h[0], h[1], h[2]);
     for (const s of this.sides(x0 === -x1)) {
-      this.fill((x, y, z) => {
+      this.fill(x0 * s, x1 * s, y0, y1, z0, z1, 0, (x, y, z) => {
         const qx = Math.max(0, Math.abs(x * s - c[0]) - (h[0] - r));
         const qy = Math.max(0, Math.abs(y - c[1]) - (h[1] - r));
         const qz = Math.max(0, Math.abs(z - c[2]) - (h[2] - r));
@@ -328,7 +350,7 @@ export class Voxels {
       d[0] * side[1] - d[1] * side[0],
     ];
     for (const s of this.sides(x0 === 0 && x1 === 0)) {
-      this.fill((x, y, z) => {
+      this.fill(x0 * s, x1 * s, y0, y1, z0, z1, (Math.abs(w) + Math.abs(h)) / 2, (x, y, z) => {
         const p: Vec3 = [x * s - x0, y - y0, z - z0];
         const t = p[0] * d[0] + p[1] * d[1] + p[2] * d[2];
         if (t < 0 || t > len) return false;
@@ -348,17 +370,9 @@ export class Voxels {
     for (const s of this.sides(x0 === -x1)) {
       const xl = Math.min(x0 * s, x1 * s);
       const xh = Math.max(x0 * s, x1 * s);
-      for (let kk = 0; kk < NZ; kk++) {
-        for (let j = 0; j < NY; j++) {
-          for (let i = 0; i < NX; i++) {
-            const x = i + 0.5 - HALF_X;
-            const y = j + 0.5 - HALF_Y;
-            const z = kk + 0.5;
-            if (x < xl || x > xh || y < Math.min(y0, y1) || y > Math.max(y0, y1) || z < z0 || z > z1) continue;
-            if (part.cells[this.index(i, j, kk)]) this.set(i, j, kk, mat);
-          }
-        }
-      }
+      this.fill(xl, xh, y0, y1, z0, z1, 0, (x, y, z) =>
+        x >= xl && x <= xh && y >= Math.min(y0, y1) && y <= Math.max(y0, y1) && z >= z0 && z <= z1 &&
+        part.cells[this.index(x - 0.5 + HALF_X, y - 0.5 + HALF_Y, z - 0.5)] !== 0, mat);
     }
   }
 

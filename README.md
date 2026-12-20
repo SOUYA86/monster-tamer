@@ -17,7 +17,8 @@ npm run dev
 
 | ファイル | 中身 |
 |---|---|
-| `src/engine/Voxel.ts` | ローグゲームの `Voxel.ts` をそのまま流用（ボクセルモデルの定義・ポーズ・描画） |
+| `index.html`（`#boot`）, `vite.config.ts` | ロード画面（読み込みに合わせて割れていくたまご）。公開用ビルドではCSSをページに埋め込み、プログラムの受信量をバーに出す |
+| `src/engine/Voxel.ts` | ローグゲームの `Voxel.ts` を流用（ボクセルモデルの定義・ポーズ・描画）。モデルは最初に描くときに組み立てる（全部を起動時に組み立てると数十秒かかる） |
 | `src/engine/Models.ts` | ローグゲームの `VoxelModels.ts` からモンスターと人物のモデルを抜き出したもの（主人公・装備関係は除外） |
 | `src/engine/Color.ts`, `MessageLog.ts` | ローグゲームの `Sprites.ts` の色ヘルパーと `MessageLog.ts` |
 | `src/engine/NewModels.ts` | このゲーム用に作ったボクセルモデル38体（もち・雲・うさぎ・狐・ふくろう・不死鳥・食虫植物・大樹・カマキリ・サソリ・タコ・くじら・ちょうちん・ひな人形・雪だるま・からかさ・魔導書・牛頭・三つ首竜 など）。`tools/sheet.html` で一覧できる |

@@ -39,9 +39,7 @@ function trunkProfile(g = 0, z0 = 6.6, stout = 0): Array<[number, number, number
 }
 
 function model(build: (m: Voxels) => void): Voxels {
-  const m = new Voxels();
-  build(m);
-  return m;
+  return new Voxels(build);
 }
 
 // --- motion helpers ---------------------------------------------------------

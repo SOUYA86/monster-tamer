@@ -92,6 +92,7 @@ export function getSprite(name: string, color: string, facing: Facing, motion: M
   const key = `${name}|${color}|${Math.sign(facing.dx)},${Math.sign(facing.dy)}|${frameKey}|${tintKey}|${fx ?? ''}`;
   let canvas = spriteCache.get(key);
   if (canvas) return canvas;
+  model.ready();
   let cells = model.rest;
   if (frameKey !== 'rest') {
     const pk = `${name}|${frameKey}`;
@@ -115,6 +116,9 @@ export function getSprite(name: string, color: string, facing: Facing, motion: M
 const warmQueue: Array<() => void> = [];
 export function warm(name: string, color: string, facing: Facing, tints?: Record<string, string>, fx?: string): void {
   for (let f = 0; f < IDLE_FRAMES; f++) warmQueue.push(() => getSprite(name, color, facing, { kind: 'idle', time: (f / IDLE_FRAMES) * IDLE_MS + 1 }, tints, fx));
+}
+export function warmLeft(): number {
+  return warmQueue.length;
 }
 export function tickWarm(budgetMs = 6): void {
   const end = performance.now() + budgetMs;
