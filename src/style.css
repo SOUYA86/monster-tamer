@@ -66,6 +66,7 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
 
 .panel.detail { right: 2%; top: 3%; width: 56%; font-size: 0.86em; }
 .portrait { float: right; width: 22%; margin: -0.6em -0.3em 0 0.4em; image-rendering: pixelated; }
+@media (orientation: portrait) { .menu.list { max-width: 44%; } .panel.detail { width: 52%; } } /* (narrow: a little more room for the list's notes) */
 .det-head { border-bottom: 1px solid #888; margin-bottom: 0.3em; display: flex; gap: 0.6em; align-items: baseline; flex-wrap: wrap; }
 .det-head span { color: #bbc; font-size: 0.85em; }
 .det-head .plus { color: #ffe070; }

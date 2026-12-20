@@ -787,8 +787,11 @@ async function breeder(): Promise<void> {
   if (!pedigree) return;
   const partner = await pickMonster(all.filter((m) => m !== pedigree), '相手（親2）を えらぶ', (m) => {
     if (!ready(m)) return `Lv${m.level}`;
+    // (the other way round may make something else: shown too)
+    const name = (sp: Species) => (st.seen.includes(sp.id) ? sp.name : '？？？');
     const r = breedResult(pedigree, m);
-    return st.seen.includes(r.id) ? `→ ${r.name}` : '→ ？？？';
+    const s = breedResult(m, pedigree);
+    return r === s ? `→ ${name(r)}` : `→ ${name(r)} / ${name(s)}`;
   }, (m) => !ready(m));
   if (!partner) return;
   const baby = await chooseChild(pedigree, partner);
@@ -818,8 +821,10 @@ async function chooseChild(pedigree: MonsterData, partner: MonsterData): Promise
     both.remove();
     if (!go) return null;
     const choices = breedChoices(pedigree, partner);
-    const babies = choices.map((sp) => breed(pedigree, partner, sp));
-    const kind = (m: MonsterData) => (m.species === pedigree.species ? '親1と おなじ' : m.species === partner.species ? '親2と おなじ' : '新しい種族');
+    // (made the other way round, the child is bred with the parents swapped)
+    const babies = choices.map((c) => (c.from === 'reverse' ? breed(partner, pedigree, c.species) : breed(pedigree, partner, c.species)));
+    const KIND = { cross: '親1×親2', reverse: '親2×親1', pedigree: '親1と同じ', partner: '親2と同じ' } as const;
+    const kind = (m: MonsterData) => KIND[choices[babies.indexOf(m)].from];
     for (;;) {
       const baby = await pickMonster(babies, `生まれる子 (+${babies[0].plus})`, kind);
       if (!baby) break; // (back to the parents)
