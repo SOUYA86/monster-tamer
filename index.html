@@ -8,10 +8,102 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>まもの使いの旅（試作）</title>
-    <script type="module" crossorigin src="./assets/index-BbfBkEzW.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BElBqGnS.css">
+    <style>html,body{background:#101018;margin:0}#boot{z-index:100;box-sizing:border-box;color:#fff;text-align:center;-webkit-user-select:none;user-select:none;touch-action:none;background:radial-gradient(circle at 50% 42%,#2c3a78 0,#171c3c 45%,#101018 80%);flex-direction:column;justify-content:center;align-items:center;gap:10px;padding:12px;font:15px/1.5 DotGothic16,BIZ UDGothic,MS Gothic,Osaka-Mono,monospace;display:flex;position:fixed;inset:0;overflow:hidden}#boot .nest{aspect-ratio:20/24;width:min(120px,30vh);margin-top:4vh;position:relative}#boot .nest:before{content:"";background:radial-gradient(circle,#ffe8968c,#0000 65%);border-radius:50%;animation:1.6s ease-in-out infinite alternate boot-glow;position:absolute;inset:-30%}#boot .egg{transform-origin:50% 92%;animation:1.5s ease-in-out infinite boot-rock;position:absolute;inset:0}#boot .egg.near{animation-duration:.55s}#boot canvas{width:100%;height:100%;image-rendering:pixelated;position:absolute;inset:0}#boot .baby{visibility:hidden}#boot .bar{background:#080a18;border:2px solid #f0f0f0;border-radius:4px;width:min(260px,60vw);height:12px;overflow:hidden}#boot .bar i{transform-origin:0 0;background:#ffd860;height:100%;display:block;transform:scaleX(0)}#boot p{margin:0}#boot .tip{color:#aab4d8;font-size:13px}#boot button{font:inherit;color:#fff;background:#5a3040;border:1px solid #a05070;border-radius:6px;padding:8px 18px}#boot.hatch .egg{animation:none}#boot.hatch .baby{visibility:visible;animation:.5s ease-out both boot-baby}#boot.hatch .top{animation:.6s ease-out both boot-lid}#boot.hatch .nest:before{animation:.6s ease-out both boot-burst}#boot.out{opacity:0;pointer-events:none;transition:opacity .3s}@keyframes boot-glow{0%{opacity:.35}to{opacity:.8}}@keyframes boot-rock{0%,50%,to{transform:rotate(0)}10%,30%{transform:rotate(-7deg)}20%,40%{transform:rotate(7deg)}}@keyframes boot-baby{0%{transform:translateY(12%)}60%{transform:translateY(-14%)}to{transform:translateY(-6%)}}@keyframes boot-lid{to{opacity:0;transform:translate(55%,-75%)rotate(70deg)}}@keyframes boot-burst{0%{opacity:.8;transform:scale(.8)}50%{opacity:1;transform:scale(2.2)}to{opacity:.5;transform:scale(1.7)}}</style>
+    <style>:root{--win-bg:#080a18f0;--win-border:#f0f0f0;font-family:DotGothic16,BIZ UDGothic,MS Gothic,Osaka-Mono,monospace}*{box-sizing:border-box}html,body{color:#fff;overscroll-behavior:none;background:#101018;height:100%;margin:0}#app{-webkit-user-select:none;user-select:none;flex-direction:column;align-items:center;gap:8px;padding:8px;display:flex}#screen{aspect-ratio:720/528;width:min(100%,720px,136.364vh - 81.8182px);position:relative;container-type:inline-size}#game-canvas{width:100%;height:100%;image-rendering:pixelated;background:#000;border-radius:6px;display:block}#ui{pointer-events:none;font-size:clamp(11px,2.6cqw,19px);position:absolute;inset:0}#ui>*{pointer-events:auto}#mute{font:inherit;color:#ccc;background:#333;border:1px solid #666;border-radius:4px;margin-top:4px;padding:2px 8px;font-size:12px;position:absolute;bottom:0;right:6px;transform:translateY(100%)}#full{display:none}#help{color:#889;margin:14px 0 0;font-size:13px}.win{background:var(--win-bg);border:3px solid var(--win-border);border-radius:8px;padding:.5em .8em;line-height:1.5;position:absolute;box-shadow:0 0 0 2px #000,0 4px 12px #00000080}.msg{white-space:pre-wrap;cursor:pointer;min-height:24%;bottom:2%;left:2%;right:2%}.msg-arrow{animation:.8s steps(2,end) infinite blink;position:absolute;bottom:.2em;right:.8em}@keyframes blink{50%{opacity:0}}.menu{flex-direction:column;min-width:22%;max-height:66%;display:flex;top:3%;left:2%}.menu-title{color:#ffe080;white-space:nowrap;border-bottom:1px solid #888;margin-bottom:.3em;padding-bottom:.1em}.menu-list{column-gap:1.4em;display:grid;overflow-y:auto}.menu-item{cursor:pointer;white-space:nowrap;align-items:baseline;gap:.4em;padding:.05em 0;display:flex}.menu-item .cursor{visibility:hidden;width:1em;font-size:.8em}.menu-item.sel .cursor{visibility:visible;animation:.8s steps(2,end) infinite blink}.menu-item .sub{color:#bbc;margin-left:auto;padding-left:1em;font-size:.85em}.menu-item.disabled{color:#666}.menu-help{color:#ccd;white-space:normal;border-top:1px solid #555;max-width:22em;margin-top:.3em;padding-top:.2em;font-size:.8em}.menu.cmd{min-width:0;top:auto;bottom:3%;left:2%}.menu.cmd .menu-help{max-width:14em}.menu.cmd2{top:auto;bottom:3%;left:2%}.menu.side{inset:auto 2% 3% auto}.menu.side.wide{min-width:30%}.menu.yesno{min-width:0;inset:auto 4% 31% auto}.menu.title-menu{min-width:0;top:42%;left:50%;transform:translate(-50%)}.menu.list{min-width:30%;max-width:40%;max-height:70%;top:3%;left:2%}.menu.book{min-width:60%;max-width:76%}.menu.wide:not(.side){min-width:36%}.menu.fieldmenu{min-width:0;top:3%;left:auto;right:2%}.battle-status{gap:.4em;width:fit-content;max-width:97%;margin-inline:auto;padding:.3em .5em;font-size:min(19px,max(8.5px,2.6cqw));display:flex;top:2%;left:0;right:0}.battle-status .st{border:1px solid #555;border-radius:4px;flex:0 12em;align-items:flex-end;gap:.3em;width:12em;min-width:0;padding:.1em .5em;line-height:1.3;display:flex}.battle-status .st.hl{background:#ffe07014;border-color:#ffe070}.battle-status .st.low{color:#ffb040}.battle-status .st.dead{color:#f05050}.battle-status .pt{width:min(3.2em,24%);image-rendering:pixelated;flex:none}.battle-status .info{flex:1;min-width:0}.battle-status .nm{white-space:nowrap;overflow:hidden}.battle-status .ln{gap:.3em;display:flex}.battle-status .ln b{text-align:right;min-width:1.8em;margin-right:.6em}.battle-status .ln span{color:#aab}.pois{color:#b070f0;margin-left:.3em;font-size:.8em}.zz{color:#80b0ff;margin-left:.3em;font-size:.8em}.mahi{color:#f0e040;margin-left:.3em;font-size:.8em}.konran{color:#f08080;margin-left:.3em;font-size:.8em}.fuu{color:silver;margin-left:.3em;font-size:.8em}.panel.detail{width:56%;font-size:.86em;top:3%;right:2%}.portrait{float:right;width:22%;image-rendering:pixelated;margin:-.6em -.3em 0 .4em}.det-head{border-bottom:1px solid #888;flex-wrap:wrap;align-items:baseline;gap:.6em;margin-bottom:.3em;display:flex}.det-head span{color:#bbc;font-size:.85em}.det-head .plus{color:#ffe070}.det-grid{grid-template-columns:auto 1fr auto 1fr;column-gap:.7em;display:grid}.det-grid span{color:#aab;white-space:nowrap}.det-grid b{white-space:nowrap}.det-skills{margin-top:.3em}.sk{background:#2a3050;border-radius:3px;margin:.1em .25em .1em 0;padding:0 .35em;display:inline-block}.sk.sig{color:#ffd870;background:#5a3a10}.sk.tr{color:#b8f0d0;background:#1f4a3a}.sk.rs{color:#c8d8ff;background:#2a3550}.sk.wk{color:#ffc8c8;background:#502a2a}.sk.none{color:#889;background:0 0;border:1px dashed #556}.det-next,.det-desc{color:#ccd;margin-top:.3em;font-size:.9em}.panel.compare{height:85%;padding:.4em .7em;font-size:.86em;line-height:1.35;top:1.5%;left:1%;right:1%;overflow-y:auto}.cmp{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:.1em .8em;display:grid}.cmp>span{color:#aab;text-align:center;white-space:nowrap}.cmp>b{text-align:center}.cmp>b.up{color:#ffe070}.cmp-head{border-bottom:1px solid #666;align-items:center;gap:.6em;padding-bottom:.2em;display:flex}.cmp-head canvas{width:3.4em;height:4.8em;image-rendering:pixelated;margin:-.9em 0 0}.cmp-head div{white-space:nowrap;flex-direction:column;min-width:0;display:flex}.cmp-head small{color:#8fb8e8}.cmp-head span{color:#bbc}.cmp-head i{color:#ffe070;font-style:normal}.menu.comparemenu{width:fit-content;margin-inline:auto;padding:.2em .8em;inset:auto 0 1.5%}#pad{--cell:min(56px, 17vw);touch-action:none;justify-content:space-between;align-items:center;width:min(100%,720px);padding:8px 14px;display:none}@media (pointer:coarse){#pad{display:flex}#help{display:none}html,body{-webkit-touch-callout:none}}#pad button{font:inherit;touch-action:none;-webkit-tap-highlight-color:transparent}.dpad{grid-template:repeat(3, var(--cell)) / repeat(3, var(--cell));touch-action:none;isolation:isolate;display:grid;position:relative}.dpad:before{content:"";z-index:-1;background:#1c1c28;border:1px solid #3a3a4c;border-radius:50%;position:absolute;inset:2%}.dpad span{color:#c8c8dc;font-size:calc(var(--cell) * .34);pointer-events:none;background:#2c2c3a;border:1px solid #44445a;justify-content:center;align-items:center;display:flex}.dpad .up{border-bottom:none;border-radius:10px 10px 0 0;grid-area:1/2}.dpad .down{border-top:none;border-radius:0 0 10px 10px;grid-area:3/2}.dpad .left{border-right:none;border-radius:10px 0 0 10px;grid-area:2/1}.dpad .right{border-left:none;border-radius:0 10px 10px 0;grid-area:2/3}.dpad .hub{border:none;grid-area:2/2}.dpad span.on{color:#ffe080;background:#4a4a68}.ab{grid-template-columns:calc(var(--cell) * 1.15) calc(var(--cell) * 1.35);grid-template-rows:calc(var(--cell) * 1.25) calc(var(--cell) * 1.25);grid-template-areas:".a""b.";place-items:center;display:grid}.ab button{color:#e8e8f4;border:1px solid #44445a;border-radius:50%;flex-direction:column;justify-content:center;align-items:center;padding:0;line-height:1.05;display:flex}.ab .a{width:calc(var(--cell) * 1.3);height:calc(var(--cell) * 1.3);background:#5a3040;border-color:#a05070;grid-area:a}.ab .b{width:calc(var(--cell) * 1.1);height:calc(var(--cell) * 1.1);background:#4a4020;border-color:#908040;grid-area:b}.ab b{font-size:calc(var(--cell) * .38)}.ab small{font-size:calc(var(--cell) * .19);color:#d0d0e0;white-space:nowrap}.ab button.down{filter:brightness(1.5);transform:scale(.94)}@media (pointer:coarse) and (orientation:landscape){html,body{overflow:hidden}#app{--in-l:env(safe-area-inset-left,0px);--in-r:env(safe-area-inset-right,0px);--a:clamp(58px, 19dvh, 74px);--b:calc(var(--a) * .8);--left:calc(92px + var(--in-l));--right:calc(var(--a) + 14px + var(--in-r));height:100dvh;padding:0;display:block;position:fixed;inset:0}#screen{--land:1;aspect-ratio:auto;width:100%;height:100%}#game-canvas{object-fit:cover;touch-action:none;border-radius:0}#ui{inset:0 var(--right) max(0px, calc(env(safe-area-inset-bottom) - 8px)) var(--left);font-size:clamp(11px, min(calc((100vw - var(--left) - var(--right)) * .026), 3.6dvh), 19px)}.battle-status{max-width:99%;font-size:max(8.5px,1em)}#pad{display:contents}.dpad{--cell:28px;left:calc(4px + var(--in-l));pointer-events:none;opacity:.6;position:absolute;bottom:16dvh}.dpad.live{opacity:.85}.ab{right:calc(7px + var(--in-r));flex-direction:column-reverse;align-items:center;gap:12px;display:flex;position:absolute;bottom:8dvh}.ab button{opacity:.8}.ab .a{width:var(--a);height:var(--a)}.ab .b{width:var(--b);height:var(--b)}.ab b{font-size:calc(var(--a) * .32)}.ab small{font-size:10px}.ab .more{display:none}#mute,#full{top:6px;right:calc(8px + var(--in-r));opacity:.8;min-width:52px;margin:0;padding:4px 6px;position:absolute;bottom:auto;transform:none}#full:not([hidden]){font:inherit;color:#ccc;background:#333;border:1px solid #666;border-radius:4px;font-size:12px;display:block;top:36px}}
+</style>
   </head>
   <body>
+    <div id="boot">
+      <div class="nest"><div class="egg"><canvas class="baby" width="20" height="24"></canvas><canvas class="bottom" width="20" height="24"></canvas><canvas class="top" width="20" height="24"></canvas></div></div>
+      <p class="say">たまごを あたためています…</p>
+      <div class="bar" role="progressbar" aria-label="読み込み" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+      <p class="tip"></p>
+    </div>
+    <script>
+      // The loading screen: an egg that cracks as the game arrives, and hatches when it is ready.
+      // window.__boot: to(0..1) how far along; done() hatches, resolves once the game may show; fail() offers a retry.
+      (function () {
+        var el = document.getElementById('boot');
+        var q = function (s) { return el.querySelector(s); };
+        var ctx = function (s) { return q(s).getContext('2d'); };
+        var zig = [0, 1, 2, 1, 0, -1, 0, 1, 2, 1, 0, -1, 0, 1, 2, 1, 0, 1, 2, 1]; // the line it breaks along
+        var spots = [[5, 8, 2], [13, 6, 1.6], [14, 15, 2.3], [6, 18, 1.8], [9, 12, 1.3]];
+        var inside = function (x, y) { var ry = y < 13 ? 12 : 10; return Math.pow((x - 9.5) / 9, 2) + Math.pow((y - 13) / ry, 2) <= 1; };
+        function paint(p) {
+          var halves = [ctx('.top'), ctx('.bottom')];
+          halves.forEach(function (c) { c.clearRect(0, 0, 20, 24); });
+          for (var y = 0; y < 24; y++) for (var x = 0; x < 20; x++) {
+            if (!inside(x, y)) continue;
+            var line = 12 + zig[x];
+            var color = (x - 6) * (x - 6) + (y - 7) * (y - 7) < 5 ? '#ffffff' : x - 9.5 + (y - 13) * 0.8 > 7 ? '#d8bf90' : '#fff0cc';
+            spots.forEach(function (s) { if (Math.pow(x - s[0], 2) + Math.pow(y - s[1], 2) <= s[2] * s[2]) color = '#58b8a0'; });
+            if (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)) color = '#5a4030';
+            if (y === line && Math.abs(x - 9.5) < p * 10) color = '#5a4030';
+            halves.forEach(function (c, lower) { // (the line's own row is in both, so no gap shows as it rocks)
+              if (lower ? y < line : y > line) return;
+              c.fillStyle = color;
+              c.fillRect(x, y, 1, 1);
+            });
+          }
+        }
+        (function () {
+          var c = ctx('.baby');
+          for (var y = 5; y < 21; y++) for (var x = 3; x < 17; x++) {
+            var d = Math.pow((x - 9.5) / 6.5, 2) + Math.pow((y - 13) / 7.5, 2);
+            if (d <= 1) { c.fillStyle = d > 0.78 ? '#2c6a50' : y < 9 && x < 9 ? '#b8f0b0' : '#70d088'; c.fillRect(x, y, 1, 1); }
+          }
+          c.fillStyle = '#2c6a50'; c.fillRect(9, 3, 1, 3); c.fillRect(10, 2, 3, 1); c.fillRect(7, 3, 2, 1);
+          c.fillStyle = '#181828'; c.fillRect(7, 10, 1, 2); c.fillRect(12, 10, 1, 2); c.fillRect(9, 12, 2, 1);
+          c.fillStyle = '#ff9aa0'; c.fillRect(5, 12, 1, 1); c.fillRect(14, 12, 1, 1);
+        })();
+        var tips = [
+          '町に もどると、HPと MPが すっかり 回復します',
+          '牧場に あずけた まものにも、経験値が とどきます',
+          'エリアの いちばん 奥では、ぬしが 待っています',
+          '手合わせは、負けても ぜんめつに なりません',
+          '配合では、生まれる 子の 種族を えらべます',
+        ];
+        q('.tip').textContent = tips[Math.floor(Math.random() * tips.length)];
+        paint(0);
+        var at = 0;
+        var over = false;
+        var pause = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+        var boot = window.__boot = {
+          to: function (p) {
+            if (over) return;
+            at = Math.max(at, Math.min(1, p));
+            q('.bar i').style.transform = 'scaleX(' + at + ')';
+            q('.bar').setAttribute('aria-valuenow', String(Math.round(at * 100)));
+            paint(at);
+            if (at >= 0.7) { q('.egg').classList.add('near'); q('.say').textContent = 'もうすぐ うまれそう…！'; }
+          },
+          done: function () {
+            boot.to(1);
+            over = true;
+            return pause(200).then(function () {
+              q('.say').textContent = 'うまれた！';
+              el.classList.add('hatch');
+              return pause(650);
+            }).then(function () {
+              el.classList.add('out');
+              setTimeout(function () { el.remove(); }, 350);
+            });
+          },
+          fail: function () {
+            if (over) return;
+            over = true;
+            q('.say').textContent = 'うまく 読み込めませんでした。';
+            q('.tip').textContent = '電波の よい ところで、もういちど ためしてください';
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = 'もういちど';
+            b.onclick = function () { location.reload(); };
+            q('.bar').replaceWith(b);
+          },
+        };
+        window.addEventListener('error', function () { boot.fail(); });
+      })();
+    </script>
     <div id="app">
       <div id="screen">
         <canvas id="game-canvas"></canvas>
@@ -34,5 +126,26 @@
       </div>
       <p id="help">移動: 矢印キー / WASD　決定・調べる: Z・Enter　もどる・メニュー: X・Esc</p>
     </div>
+    <script>
+      (async function () {
+        var url = "./assets/index-CKGGEvDF.js", size = 949118, got = 0;
+        try {
+          var res = await fetch(url);
+          var reader = res.ok && res.body && res.body.getReader();
+          while (reader) {
+            var part = await reader.read();
+            if (part.done) break;
+            got += part.value.length;
+            __boot.to((got / size) * 0.7);
+          }
+        } catch (e) { /* the script tag below tries once more */ }
+        var s = document.createElement('script');
+        s.type = 'module';
+        s.crossOrigin = '';
+        s.src = url;
+        s.onerror = function () { __boot.fail(); };
+        document.head.append(s);
+      })();
+    </script>
   </body>
 </html>
