@@ -1,4 +1,4 @@
-import { type MonsterData, createMonster, setNextUid } from './Monster';
+import { type MonsterData, createMonster, expToNext, setNextUid } from './Monster';
 import { SPECIES_BY_ID } from './data';
 
 // Everything that is saved.
@@ -16,6 +16,17 @@ export interface GameState {
   owned: string[]; // species ever had
   nextUid: number;
   items: Record<string, number>; // the bag
+  floor?: number; // the floor of the area it is on (from 1)
+  loot?: { area: string; floors: Record<number, Loot[]> }; // what lies about on this outing
+  springs?: string[]; // areas whose spring (before the boss) has been reached
+}
+
+// Something lying on the ground: an item, or gold.
+export interface Loot {
+  x: number;
+  y: number;
+  item?: string;
+  gold?: number;
 }
 
 export const PARTY_MAX = 3;
@@ -53,7 +64,10 @@ export function load(): GameState | null {
     st.items ??= { herb: 3, feather: 1 };
     // Forms that are no longer in the book turn back into their original species.
     const fix = (id: string): string => (SPECIES_BY_ID[id] ? id : SPECIES_BY_ID[id.replace(/^[a-z]+_/, '')] ? id.replace(/^[a-z]+_/, '') : 'purun');
-    for (const m of [...st.party, ...st.ranch]) m.species = fix(m.species);
+    for (const m of [...st.party, ...st.ranch]) {
+      m.species = fix(m.species);
+      m.exp = Math.min(m.exp, expToNext(m.level) - 1); // (a level asks for less than it once did)
+    }
     st.seen = [...new Set(st.seen.map(fix))];
     st.owned = [...new Set(st.owned.map(fix))];
     setNextUid(st.nextUid);

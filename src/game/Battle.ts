@@ -64,6 +64,9 @@ export interface TurnResult {
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
+// The most a deep land's monster gives over the plain amount of experience (1.8: x2.8).
+const DEEP_EXP = 1.8;
+
 export class Battle {
   allies: Battler[];
   enemies: Battler[];
@@ -797,7 +800,9 @@ export class Battle {
     let gold = 0;
     for (const e of this.enemies) {
       const r = speciesOf(e.data).rank;
-      exp += Math.floor((6 + e.data.level * 5) * (0.6 + r * 0.4) * (this.boss ? 2 : 1));
+      // (what a level asks for climbs faster than this would: the deeper lands' monsters give more besides)
+      const deep = 1 + Math.min(DEEP_EXP, Math.max(0, e.data.level - 3) / 8);
+      exp += Math.floor((6 + e.data.level * 5) * (0.6 + r * 0.4) * (this.boss ? 2 : deep));
       gold += Math.floor((3 + e.data.level * 2) * (0.5 + r * 0.5));
     }
     const any = (id: string) => this.allies.some((b) => b.traits.has(id));

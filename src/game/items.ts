@@ -70,3 +70,20 @@ export function rollDrop(rank: number, boss: boolean, rate = 1): string | null {
   }
   return null;
 }
+
+// What lies on the ground in the area numbered `tier` (0 the first): mostly things to heal with, now and then a fruit.
+export function rollLoot(tier: number): { item?: string; gold?: number } {
+  const r = Math.random();
+  if (r < 0.2) return { gold: Math.round((12 + tier * 22) * (0.7 + Math.random() * 0.8)) };
+  if (r < 0.26) {
+    const fruits = ['fruitHp', 'fruitMp', 'fruitAtk', 'fruitDef', 'fruitAgi', 'fruitWis'];
+    return { item: fruits[Math.floor(Math.random() * fruits.length)] };
+  }
+  const table: Array<[string, number]> = [
+    ['herb', Math.max(1, 8 - tier * 1.5)], ['bigherb', 1 + Math.min(6, tier * 1.5)], ['antidote', 2], ['bell', 1.5], ['panacea', tier >= 1 ? 2 : 0.5],
+    ['ether', Math.min(4, 0.7 + tier)], ['shard', Math.min(3, 0.5 + tier * 0.5)], ['feather', 1], ['smoke', 1], ['treat', 2], ['lifewater', tier >= 4 ? 1.5 : 0],
+  ];
+  let x = Math.random() * table.reduce((n, [, w]) => n + w, 0);
+  for (const [id, w] of table) if ((x -= w) <= 0) return { item: id };
+  return { item: 'herb' };
+}

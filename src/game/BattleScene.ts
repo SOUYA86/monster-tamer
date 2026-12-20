@@ -1,7 +1,7 @@
 import { Battle, type Action, type Battler, type Hit, type Opening, type Outcome, type Step } from './Battle';
 import { ITEMS, ITEM_ORDER } from './items';
 import { SKILLS, type Area } from './data';
-import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, skillsOf, speciesOf } from './Monster';
+import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, maxLevel, skillsOf, speciesOf } from './Monster';
 import { getSprite, warm } from '../engine/Sprite';
 import { hideMessage, menu, say, type MenuItem } from './Ui';
 import { kindOf, music, play as playSound, prepareCries, sfx } from './Sfx';
@@ -876,7 +876,7 @@ export class BattleScene {
   }
 
   // After a win: experience and level-ups, gold.
-  async rewards(onGold: (g: number) => void, onLearn?: (m: MonsterData) => Promise<void>): Promise<void> {
+  async rewards(onGold: (g: number) => void, onLearn?: (m: MonsterData) => Promise<void>, ranch: MonsterData[] = []): Promise<void> {
     const { exp, gold } = this.battle.rewards();
     sfx.win();
     this.cheerAt = performance.now();
@@ -893,6 +893,15 @@ export class BattleScene {
       }
       if (b.data.pending?.length) await onLearn?.(b.data);
     }
+    // Those left at the ranch get a share too. (What they learn with no room for it waits for the menu.)
+    const growing = ranch.filter((m) => m.level < maxLevel(m));
+    if (growing.length) {
+      const share = Math.max(1, Math.floor(each * RANCH_SHARE));
+      const up = growing.filter((m) => gainExp(m, share).length);
+      const names = up.slice(0, 3).map((m) => `${m.name}は レベル${m.level}に あがった！`);
+      if (up.length > 3) names.push(`ほかに ${up.length - 3}匹も レベルが あがった！`);
+      await say([`牧場の まものたちも ${share}ポイントの 経験値を かくとく！`, ...names], up.length ? undefined : { auto: 700 });
+    }
   }
 
   get dropRate(): number {
@@ -903,6 +912,9 @@ export class BattleScene {
     return this.battle.scouted;
   }
 }
+
+// How much of what a fighter gets each monster at the ranch does.
+const RANCH_SHARE = 0.5;
 
 export function wait(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));

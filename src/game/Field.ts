@@ -1,7 +1,8 @@
 import { AREAS, type Area } from './data';
 import { getSprite } from '../engine/Sprite';
 import { speciesOf } from './Monster';
-import type { GameState } from './State';
+import type { GameState, Loot } from './State';
+import { rollLoot } from './items';
 import type { Facing } from '../engine/Color';
 
 // The map you walk: the town (a fixed layout) and each area (made from the area's seed, so it is
@@ -12,10 +13,11 @@ export const VIEW_W = 15;
 export const VIEW_H = 11;
 
 // '.' grass  ',' tall grass (encounters)  '=' path  '*' flowers  'T' tree / rock  '~' water  'E' way back to town
-type Tile = '.' | ',' | '=' | '*' | 'T' | '~' | 'E';
+// '>' stairs to the next floor  '<' stairs back
+type Tile = '.' | ',' | '=' | '*' | 'T' | '~' | 'E' | '>' | '<';
 const SOLID = new Set<Tile>(['T', '~']);
 
-export type ObjKind = 'gate' | 'healer' | 'ranch' | 'breeder' | 'boss' | 'sign' | 'shop' | 'portal';
+export type ObjKind = 'gate' | 'healer' | 'ranch' | 'breeder' | 'boss' | 'sign' | 'shop' | 'portal' | 'spring' | 'item';
 export interface FieldObj {
   kind: ObjKind;
   x: number;
@@ -26,6 +28,7 @@ export interface FieldObj {
   fx?: string; // a variant's marks (its form's id)
   area?: string;
   label?: string;
+  loot?: Loot;
 }
 
 export interface FieldMap {
@@ -35,7 +38,9 @@ export interface FieldMap {
   tiles: Tile[][];
   objs: FieldObj[];
   area: Area | null;
+  floor: number; // 0 in town
   start: { x: number; y: number };
+  end: { x: number; y: number }; // beside the stairs on (where you come out when climbing back)
 }
 
 function mulberry(seed: number): () => number {
@@ -108,60 +113,217 @@ export function townMap(st: GameState): FieldMap {
   path(10, 10, 10, 13);
   // The gates of areas not yet open are shown sealed.
   void st;
-  return { id: 'town', w, h, tiles, objs, area: null, start: { x: 10, y: 10 } };
+  return { id: 'town', w, h, tiles, objs, area: null, floor: 0, start: { x: 10, y: 10 }, end: { x: 10, y: 10 } };
 }
 
-export function areaMap(area: Area, st: GameState): FieldMap {
-  const w = 44;
-  const h = 30;
-  const rnd = mulberry(area.seed);
+// --- an area's floors -----------------------------------------------------------------
+// Each floor is a set of clearings on a grid, joined by winding ways: the way in at one, the stairs on in the one
+// farthest from it, dead ends besides. The last floor is the boss's, with a spring before it. A floor is made
+// from the area's seed, so it is the same every visit; only what lies on the ground changes.
+
+interface Plan {
+  w: number;
+  h: number;
+  tiles: Tile[][];
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+  nooks: Array<{ x: number; y: number }>; // the middles of the dead ends
+}
+
+const CELL_W = 11;
+const CELL_H = 9;
+
+function plan(area: Area, floor: number): Plan {
+  if (floor >= area.floors) return bossPlan(area);
+  // The first lay-out whose stairs are a fair walk away (and can be walked to).
+  const far = AREAS[0] === area ? 32 : 52;
+  let best: Plan | null = null;
+  let most = -1;
+  for (let k = 0; k < 24 && most < far; k++) {
+    const p = floorPlan(area, floor, area.seed + floor * 1000 + k * 77);
+    const d = steps(p, p.start, p.end);
+    if (d > most) { best = p; most = d; }
+  }
+  return best!;
+}
+
+// How many steps from one tile to another (-1: no way).
+function steps(p: Plan, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const dist = new Map<number, number>([[a.y * p.w + a.x, 0]]);
+  for (const [at, d] of dist) {
+    if (at === b.y * p.w + b.x) return d;
+    for (const to of [at - 1, at + 1, at - p.w, at + p.w]) if (!dist.has(to) && !SOLID.has(p.tiles[Math.floor(to / p.w)][to % p.w])) dist.set(to, d + 1);
+  }
+  return -1;
+}
+
+function ground(seed: number, x: number, y: number): Tile {
+  if (noise(x / 3, y / 3, seed + 7) > 0.56) return ',';
+  return hash2(x, y, seed) < 0.03 ? '*' : '.';
+}
+
+function floorPlan(area: Area, floor: number, seed: number): Plan {
+  const rnd = mulberry(seed);
+  const first = AREAS[0] === area;
+  const gw = first ? 3 : 4;
+  const gh = first && floor === 1 ? 2 : 3;
+  const w = gw * CELL_W + 2;
+  const h = gh * CELL_H + 2;
+  const tiles: Tile[][] = Array.from({ length: h }, () => Array<Tile>(w).fill('T'));
+  const keep = new Set<number>(); // tiles nothing may stand in
+  const dig = (x: number, y: number, hold: boolean) => {
+    if (x < 1 || y < 1 || x > w - 2 || y > h - 2) return;
+    if (tiles[y][x] === 'T') tiles[y][x] = ground(seed, x, y);
+    if (hold) keep.add(y * w + x);
+  };
+  const rooms = Array.from({ length: gw * gh }, (_, i) => ({
+    i,
+    x: 1 + (i % gw) * CELL_W + 4 + Math.floor(rnd() * 3),
+    y: 1 + Math.floor(i / gw) * CELL_H + 3 + Math.floor(rnd() * 3),
+    rx: 3 + rnd() * 1.8,
+    ry: 2.4 + rnd() * 1.4,
+    links: [] as number[],
+  }));
+  for (const c of rooms) {
+    for (let y = -5; y <= 5; y++) for (let x = -6; x <= 6; x++) {
+      const core = Math.abs(x) <= 2 && Math.abs(y) <= 2;
+      const ragged = 0.75 + noise((c.x + x) / 2, (c.y + y) / 2, seed + 31) * 0.6;
+      if (core || (x / (c.rx + 0.5)) ** 2 + (y / (c.ry + 0.5)) ** 2 < ragged) dig(c.x + x, c.y + y, core);
+    }
+  }
+  // Join them: a tree grown at random from the first, then a way or two more.
+  const beside = (i: number) => [i % gw > 0 ? i - 1 : -1, i % gw < gw - 1 ? i + 1 : -1, i - gw, i + gw].filter((n) => n >= 0 && n < gw * gh);
+  const join = (a: number, b: number) => {
+    rooms[a].links.push(b);
+    rooms[b].links.push(a);
+    const A = rooms[a];
+    const B = rooms[b];
+    let { x, y } = A;
+    const across = Math.abs(a - b) === 1;
+    while (x !== B.x || y !== B.y) {
+      for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) dig(x + ox, y + oy, true);
+      // Wanders: turns off early or late, not at the corner.
+      const dx = Math.sign(B.x - x);
+      const dy = Math.sign(B.y - y);
+      if (dx && (!dy || (across ? rnd() < 0.8 : rnd() < 0.25))) x += dx;
+      else y += dy;
+    }
+  };
+  const from = Math.floor(rnd() * gh) * gw; // the way in is on the left
+  const done = [from];
+  const stack = [from];
+  while (stack.length) {
+    const at = stack[stack.length - 1];
+    const next = beside(at).filter((n) => !done.includes(n));
+    if (!next.length) { stack.pop(); continue; }
+    const n = next[Math.floor(rnd() * next.length)];
+    join(at, n);
+    done.push(n);
+    stack.push(n);
+    if (rnd() < 0.35) stack.unshift(stack.pop()!); // (branches, rather than one long way)
+  }
+  const dist = new Map<number, number>([[from, 0]]);
+  const queue = [from];
+  for (const at of queue) for (const n of rooms[at].links) if (!dist.has(n)) { dist.set(n, dist.get(at)! + 1); queue.push(n); }
+  const to = queue.reduce((a, b) => (dist.get(b)! > dist.get(a)! ? b : a));
+  const nooks = rooms.filter((c) => c.links.length === 1 && c.i !== from && c.i !== to).map(({ x, y }) => ({ x, y }));
+  // A loop, where it does not cut the way to the stairs short.
+  for (let k = 0; k < 2; k++) {
+    const a = Math.floor(rnd() * rooms.length);
+    const b = beside(a).find((n) => !rooms[a].links.includes(n) && Math.abs(dist.get(n)! - dist.get(a)!) <= 2);
+    if (b !== undefined && ![a, b].includes(to) && ![a, b].includes(from)) join(a, b);
+  }
+  // Woods, rocks and pools, where nothing is kept clear.
+  const wet = area.terrain === 'marsh' ? 0.56 : area.terrain === 'rock' || area.terrain === 'ruins' ? 2 : 0.7;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    if (keep.has(y * w + x) || tiles[y][x] === 'T') continue;
+    if (noise(x / 4, y / 4, seed + 99) > wet) tiles[y][x] = '~';
+    else if (hash2(x, y, seed + 5) < 0.09) tiles[y][x] = 'T';
+  }
+  const a = rooms[from];
+  const b = rooms[to];
+  tiles[a.y - 2][a.x - 2] = floor === 1 ? 'E' : '<';
+  tiles[b.y - 2][b.x - 2] = '>';
+  return { w, h, tiles, start: { x: a.x - 1, y: a.y - 1 }, end: { x: b.x - 1, y: b.y - 1 }, nooks };
+}
+
+function bossPlan(area: Area): Plan {
+  const w = 21;
+  const h = 13;
+  const mid = 6;
   const tiles: Tile[][] = [];
   for (let y = 0; y < h; y++) {
     const row: Tile[] = [];
     for (let x = 0; x < w; x++) {
-      const edge = x === 0 || y === 0 || x === w - 1 || y === h - 1;
-      const n1 = noise(x / 5, y / 5, area.seed);
-      const n2 = noise(x / 7, y / 7, area.seed + 99);
-      const n3 = noise(x / 3, y / 3, area.seed + 7);
-      let t: Tile = '.';
-      if (n3 > 0.55) t = ',';
-      if (n1 > 0.68) t = 'T';
-      const wet = area.terrain === 'marsh' ? 0.58 : 0.78;
-      if (n2 > wet && area.terrain !== 'rock' && area.terrain !== 'ruins') t = '~';
-      if (hash2(x, y, area.seed) < 0.03 && t === '.') t = '*';
-      row.push(edge ? 'T' : t);
+      const ring = ((x - 10) / 9.4) ** 2 + ((y - mid) / 5.4) ** 2;
+      row.push(ring > 1 ? 'T' : ground(area.seed, x, y) === '*' ? '*' : '.');
     }
     tiles.push(row);
   }
-  // A winding path from the way in (left) to the boss (right), kept clear.
-  const start = { x: 2, y: Math.floor(h / 2) };
-  const goal = { x: w - 4, y: 4 + Math.floor(rnd() * (h - 8)) };
-  let x = start.x;
-  let y = start.y;
-  while (x < goal.x || y !== goal.y) {
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const yy = y + dy;
-      const xx = x + dx;
-      if (yy > 0 && yy < h - 1 && xx > 0 && xx < w - 1 && tiles[yy][xx] !== ',') tiles[yy][xx] = tiles[yy][xx] === 'T' || tiles[yy][xx] === '~' ? '.' : tiles[yy][xx];
+  for (let x = 2; x <= 17; x++) tiles[mid][x] = '=';
+  for (let y = mid - 1; y <= mid + 1; y++) for (let x = 14; x <= 17; x++) tiles[y][x] = '=';
+  tiles[mid][2] = '<';
+  return { w, h, tiles, start: { x: 3, y: mid }, end: { x: 3, y: mid }, nooks: [] };
+}
+const SPRING = { x: 6, y: 4 };
+const THRONE = { x: 17, y: 6 };
+
+// What lies about on every floor for one outing: a few things a floor, most of them in the dead ends.
+export function scatterLoot(area: Area): NonNullable<GameState['loot']> {
+  const tier = AREAS.indexOf(area);
+  const floors: Record<number, Loot[]> = {};
+  for (let f = 1; f < area.floors; f++) {
+    const p = plan(area, f);
+    const open = reachable(p);
+    const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+    const spots = open.filter((s) => !'<>E'.includes(p.tiles[s.y][s.x]) && far(s, p.start) > 5 && far(s, p.end) > 1);
+    const list: Loot[] = [];
+    const n = 3 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) {
+      const nook = i < p.nooks.length && Math.random() < 0.8 ? p.nooks[i] : null;
+      const from = (nook ? spots.filter((s) => far(s, nook) <= 3) : spots).filter((s) => !list.some((l) => far(l, s) < 2));
+      const s = from[Math.floor(Math.random() * from.length)];
+      if (s) list.push({ x: s.x, y: s.y, ...rollLoot(tier) });
     }
-    tiles[y][x] = '=';
-    const r = rnd();
-    if (x < goal.x && (r < 0.6 || y === goal.y)) x++;
-    else if (y !== goal.y && r < 0.85) y += Math.sign(goal.y - y);
-    else y = Math.max(2, Math.min(h - 3, y + (rnd() < 0.5 ? -1 : 1)));
+    floors[f] = list;
   }
-  tiles[y][x] = '=';
-  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-    const t = tiles[goal.y + dy]?.[goal.x + dx];
-    if (t && t !== 'E' && goal.x + dx < w - 1 && goal.y + dy > 0 && goal.y + dy < h - 1) tiles[goal.y + dy][goal.x + dx] = '=';
+  return { area: area.id, floors };
+}
+
+// Every tile that can be walked to from the way in.
+export function reachable(p: { w: number; h: number; tiles: string[][]; start: { x: number; y: number } }): Array<{ x: number; y: number }> {
+  const seen = new Set<number>([p.start.y * p.w + p.start.x]);
+  const out = [p.start];
+  for (const at of out) {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const x = at.x + dx;
+      const y = at.y + dy;
+      const t = p.tiles[y]?.[x];
+      if (!t || SOLID.has(t as Tile) || seen.has(y * p.w + x)) continue;
+      seen.add(y * p.w + x);
+      out.push({ x, y });
+    }
   }
-  tiles[start.y][1] = 'E';
+  return out;
+}
+
+export function areaMap(area: Area, st: Pick<GameState, 'cleared' | 'loot'>, floor = 1): FieldMap {
+  const p = plan(area, floor);
   const objs: FieldObj[] = [];
-  if (!st.cleared.includes(area.id)) {
-    const sp = speciesOf({ species: area.boss.species });
-    objs.push({ kind: 'boss', x: goal.x + 1, y: goal.y, model: sp.model, color: sp.color, tints: sp.tints, fx: sp.variant, label: area.boss.name, area: area.id });
+  if (floor >= area.floors) {
+    objs.push({ kind: 'spring', ...SPRING, label: 'いやしの泉' });
+    if (!st.cleared.includes(area.id)) {
+      const sp = speciesOf({ species: area.boss.species });
+      objs.push({ kind: 'boss', ...THRONE, model: sp.model, color: sp.color, tints: sp.tints, fx: sp.variant, label: area.boss.name, area: area.id });
+    } else openWayHome(p.tiles);
   }
-  return { id: area.id, w, h, tiles, objs, area, start };
+  if (st.loot?.area === area.id) for (const l of st.loot.floors[floor] ?? []) objs.push({ kind: 'item', x: l.x, y: l.y, loot: l });
+  return { id: area.id, w: p.w, h: p.h, tiles: p.tiles, objs, area, floor, start: p.start, end: p.end };
+}
+
+// The boss beaten, a way straight back to town stands where it was.
+export function openWayHome(tiles: Tile[][]): void {
+  tiles[THRONE.y][THRONE.x] = 'E';
 }
 
 // --- drawing --------------------------------------------------------------------------
@@ -233,6 +395,20 @@ export function drawTile(ctx: CanvasRenderingContext2D, map: FieldMap, tx: numbe
       ctx.quadraticCurveTo(px + off - 5, wy - 4, px + off, wy);
       ctx.stroke();
     }
+  } else if (t === '>' || t === '<') {
+    // Stairs: into the dark to go on, up into the light to go back.
+    const on = t === '>';
+    ctx.fillStyle = '#4a4650';
+    ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+    for (let i = 0; i < 5; i++) {
+      const v = on ? 190 - i * 38 : 90 + i * 34;
+      ctx.fillStyle = `rgb(${v},${v - 6},${v - 18})`;
+      ctx.fillRect(px + 6 + (on ? i * 2 : 8 - i * 2), py + 5 + i * 8, TILE - 12 - (on ? i * 4 : 16 - i * 4), 6);
+    }
+    const a = 0.35 + 0.25 * Math.sin(time / 320);
+    ctx.strokeStyle = on ? `rgba(255,220,110,${a + 0.2})` : `rgba(170,210,255,${a})`;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(px + 2, py + 2, TILE - 4, TILE - 4);
   } else if (t === 'E') {
     ctx.fillStyle = '#c8b07a';
     ctx.fillRect(px, py, TILE, TILE);
@@ -344,6 +520,53 @@ export function drawGate(ctx: CanvasRenderingContext2D, px: number, py: number, 
     ctx.fillRect(px + 12, py - 26, TILE - 24, 70);
     ctx.fillStyle = '#c0a040';
     ctx.fillRect(px + 20, py + 4, 8, 8);
+  }
+}
+
+// Something on the ground: a tied pouch, with a glint now and then.
+export function drawLoot(ctx: CanvasRenderingContext2D, px: number, py: number, time: number): void {
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath();
+  ctx.ellipse(px + 24, py + 40, 14, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#5a3818';
+  ctx.beginPath();
+  ctx.arc(px + 24, py + 30, 13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#b87a3a';
+  ctx.beginPath();
+  ctx.arc(px + 24, py + 30, 11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(px + 18, py + 12, 12, 8);
+  ctx.fillStyle = '#e0b060';
+  ctx.fillRect(px + 16, py + 25, 4, 7);
+  ctx.fillStyle = '#f0e0a0';
+  ctx.fillRect(px + 17, py + 18, 14, 3);
+  const k = ((time + px * 7) % 1600) / 1600;
+  if (k < 0.3) {
+    const r = Math.sin((k / 0.3) * Math.PI) * 9;
+    ctx.fillStyle = '#fffbe0';
+    ctx.fillRect(px + 33 - r, py + 19, r * 2, 2);
+    ctx.fillRect(px + 32, py + 20 - r, 2, r * 2);
+  }
+}
+
+// The spring before a boss: a stone ring of shining water.
+export function drawSpring(ctx: CanvasRenderingContext2D, px: number, py: number, time: number): void {
+  const oval = (rx: number, ry: number, fill: string, dy = 0) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.ellipse(px + 24, py + 28 + dy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  oval(27, 19, '#77727e', 3);
+  oval(27, 19, '#b4b0bc');
+  oval(21, 13, '#3aa0d8');
+  oval(15 + Math.sin(time / 400) * 2, 8, 'rgba(190,240,255,0.55)');
+  for (let i = 0; i < 4; i++) {
+    const k = (time / 1500 + i / 4) % 1;
+    ctx.fillStyle = `rgba(220,250,255,${1 - k})`;
+    ctx.fillRect(px + 12 + i * 8, py + 24 - k * 34, 3, 3);
   }
 }
 
