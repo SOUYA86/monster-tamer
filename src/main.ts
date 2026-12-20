@@ -12,7 +12,7 @@ import {
 } from './game/Field';
 import { Battle, type Battler } from './game/Battle';
 import { BattleScene, wait } from './game/BattleScene';
-import { block, confirm, hideMessage, menu, panel, say, uiBusy, uiKey, type MenuItem } from './game/Ui';
+import { block, confirm, fitPanel, hideMessage, menu, panel, say, uiBusy, uiKey, type MenuItem } from './game/Ui';
 import { isMuted, music, setMuted, sfx, sound, unlockAudio } from './game/Sfx';
 import { getSprite, tickWarm, warm, warmLeft } from './engine/Sprite';
 
@@ -723,6 +723,8 @@ async function pickMonster(list: MonsterData[], title: string, extra?: (m: Monst
   const det = panel('', 'detail');
   const port = document.createElement('canvas');
   port.className = 'portrait';
+  // (as tall as the longest of them, so it keeps one size from one to the next)
+  fitPanel(det, list.map(detailHtml), () => { const c = document.createElement('canvas'); c.className = 'portrait'; c.width = 96; c.height = 136; return c; });
   const show = (i: number) => {
     const m = list[i];
     det.innerHTML = detailHtml(m);
