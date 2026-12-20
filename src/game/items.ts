@@ -9,7 +9,7 @@ export type ItemEffect =
   | { kind: 'revive'; ratio: number }
   | { kind: 'return' } // back to town from an area
   | { kind: 'escape' } // leave a battle for sure
-  | { kind: 'lure' } // scouting goes better for the rest of the battle
+  | { kind: 'lure'; rate: number } // scouting goes this many times better for the rest of the battle
   | { kind: 'fruit'; stat: keyof Stats; amount: number };
 
 export interface Item {
@@ -34,7 +34,7 @@ export const ITEMS: Record<string, Item> = {
   shard: { id: 'shard', name: 'いのちのかけら', price: 160, desc: '力つきた なかまを HP半分で 生きかえらせる', field: true, battle: true, target: 'ally', effect: { kind: 'revive', ratio: 0.5 } },
   feather: { id: 'feather', name: 'かえりのはね', price: 25, desc: 'フィールドから 町へ もどる', field: true, battle: false, target: 'none', effect: { kind: 'return' } },
   smoke: { id: 'smoke', name: 'けむりだま', price: 30, desc: 'たたかいから かならず にげる（ぬしには きかない）', field: false, battle: true, target: 'none', effect: { kind: 'escape' } },
-  treat: { id: 'treat', name: 'まねきのおかし', price: 60, desc: 'この たたかいの あいだ スカウトが せいこうしやすい', field: false, battle: true, target: 'none', effect: { kind: 'lure' } },
+  treat: { id: 'treat', name: 'まねきのおかし', price: 60, desc: 'この たたかいの あいだ スカウトが せいこうしやすい', field: false, battle: true, target: 'none', effect: { kind: 'lure', rate: 2.2 } },
   fruitHp: { id: 'fruitHp', name: 'いのちのきのみ', price: 0, desc: 'さいだいHPが ずっと 6 あがる', field: true, battle: false, target: 'ally', effect: { kind: 'fruit', stat: 'hp', amount: 6 } },
   fruitMp: { id: 'fruitMp', name: 'ふしぎなきのみ', price: 0, desc: 'さいだいMPが ずっと 4 あがる', field: true, battle: false, target: 'ally', effect: { kind: 'fruit', stat: 'mp', amount: 4 } },
   fruitAtk: { id: 'fruitAtk', name: 'ちからのきのみ', price: 0, desc: 'こうげきが ずっと 3 あがる', field: true, battle: false, target: 'ally', effect: { kind: 'fruit', stat: 'atk', amount: 3 } },
