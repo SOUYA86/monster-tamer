@@ -55,7 +55,7 @@ export interface Step {
 }
 
 export type Outcome = 'none' | 'win' | 'lose' | 'run' | 'scouted';
-export type Opening = 'scout' | 'run' | { item: string; target?: Battler };
+export type Opening = { scout: Battler } | 'run' | { item: string; target?: Battler };
 
 export interface TurnResult {
   steps: Step[];
@@ -186,13 +186,13 @@ export class Battle {
       }
       steps.push({ text: [this.boss ? 'ぬしの前からは にげられない！' : 'しかし まわりこまれてしまった！'], fx: 'none' });
     }
-    if (typeof opening === 'object') {
+    if (typeof opening === 'object' && 'item' in opening) {
       const step = this.useItem(opening.item, opening.target);
       steps.push(step);
       if (step.fx === 'run') return { steps, outcome: 'run' };
     }
-    if (opening === 'scout') {
-      const res = this.scout();
+    if (typeof opening === 'object' && 'scout' in opening) {
+      const res = this.scout(opening.scout);
       steps.push(...res.steps);
       if (res.outcome !== 'none') return res;
     }
@@ -206,7 +206,7 @@ export class Battle {
     }
     type Planned = { b: Battler; act: Action; speed: number };
     const plan: Planned[] = [];
-    if (!opening || typeof opening === 'object') for (const b of this.alive('ally')) plan.push({ b, act: orders.get(b.data.uid) ?? this.choose(b), speed: 0 });
+    if (!opening || (typeof opening === 'object' && 'item' in opening)) for (const b of this.alive('ally')) plan.push({ b, act: orders.get(b.data.uid) ?? this.choose(b), speed: 0 });
     for (const b of this.alive('enemy')) plan.push({ b, act: this.choose(b), speed: 0 });
     const early = (a: Action) => a.kind === 'defend' ? 999 : a.kind === 'skill' && SKILLS[a.skill].first ? 500 : 0;
     const quick = (b: Battler) => (b.traits.has('quick2') ? 300 : b.traits.has('quick') ? b.stats.agi * 0.5 + 20 : 0);
@@ -537,6 +537,11 @@ export class Battle {
     return { target: t, amount: dmg, ko: t.data.hp <= 0, note };
   }
 
+  // A healing skill used outside a battle: the same strength and MP as in one.
+  castOutside(b: Battler, skill: string, target?: Battler): Step {
+    return this.perform(b, { kind: 'skill', skill, target }, new Set());
+  }
+
   private perform(b: Battler, act: Action, defending: Set<Battler>): Step {
     const name = this.label(b);
     const foes = this.alive(b.side === 'ally' ? 'enemy' : 'ally');
@@ -765,27 +770,34 @@ export class Battle {
   }
 
   // --- scouting -----------------------------------------------------------------------
-  // Every ally shows its strength to the strongest-looking wild monster; the harder they hit,
+  // Every ally shows its strength to the wild monster chosen; the harder they hit,
   // and the more the target is worn down, the likelier it is to join.
-  scout(): TurnResult {
+  private scoutChance(target: Battler): number {
+    const power = this.alive('ally').reduce((n, b) => n + this.attackPower(b), 0);
+    const rank = speciesOf(target.data).rank;
+    const worn = 1 - target.data.hp / target.stats.hp;
+    const charm = this.alive('ally').some((b) => b.traits.has('charisma')) ? 1.3 : 1;
+    return Math.max(0.03, Math.min(0.95, (power / (target.stats.hp * 1.4)) * (0.5 + worn) / rank * this.lure * charm));
+  }
+  // How it takes to the party: a rough idea of the chance.
+  scoutMood(target: Battler): string {
+    const p = this.scoutChance(target);
+    return p >= 0.6 ? 'こちらに 興味しんしんだ！' : p >= 0.3 ? 'こちらの 様子を うかがっている…' : p >= 0.12 ? 'まだ 警戒しているようだ…' : 'まるで 相手にしていない…';
+  }
+  scout(target: Battler): TurnResult {
     const steps: Step[] = [];
     if (this.boss || this.spar) {
       steps.push({ text: [this.boss ? 'ぬしは 仲間に ならない！' : 'ほかの人の まものは さそえない！'], fx: 'none' });
       return { steps, outcome: 'none' };
     }
-    const target = this.alive('enemy').reduce((best, e) => (speciesOf(e.data).rank > speciesOf(best.data).rank ? e : best));
-    const power = this.alive('ally').reduce((n, b) => n + this.attackPower(b), 0);
-    const rank = speciesOf(target.data).rank;
-    const worn = 1 - target.data.hp / target.stats.hp;
-    const charm = this.alive('ally').some((b) => b.traits.has('charisma')) ? 1.3 : 1;
-    const p = Math.max(0.03, Math.min(0.95, (power / (target.stats.hp * 1.4)) * (0.5 + worn) / rank * this.lure * charm));
+    const p = this.scoutChance(target);
     // The chance is cut into three heartbeats, each passed with its cube root: all three passed is the same chance as
     // before, and where it falls short shows how near it came.
     const label = this.label(target);
     const q = Math.cbrt(p);
     let beats = 0;
     while (beats < 3 && Math.random() < q) beats++;
-    const mood = p >= 0.6 ? 'こちらに 興味しんしんだ！' : p >= 0.3 ? 'こちらの 様子を うかがっている…' : p >= 0.12 ? 'まだ 警戒しているようだ…' : 'まるで 相手にしていない…';
+    const mood = this.scoutMood(target);
     steps.push({ text: [`${label}を スカウトした！`, 'なかまたちが 力を見せつける！'], fx: 'scoutShow', hits: [{ target, amount: 0 }] });
     steps.push({ text: [`${label}は ${mood}`], fx: 'scoutBeat', beats, hits: [{ target, amount: 0 }] });
     if (beats === 3) {

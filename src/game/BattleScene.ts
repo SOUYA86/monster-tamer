@@ -729,11 +729,13 @@ export class BattleScene {
 
   // --- commands ---------------------------------------------------------------------------
 
-  private async pickEnemy(title: string): Promise<Battler | null> {
-    const foes = this.battle.alive('enemy');
-    const r = await menu(foes.map((b) => ({ label: this.battle.label(b), value: b })), {
+  private async pickEnemy(title: string, hint?: (b: Battler) => string): Promise<Battler | null> {
+    // In a row along the bottom, in the order they stand, so none of them is covered.
+    const foes = this.battle.alive('enemy').sort((a, b) => this.enemyPos(a, 720).x - this.enemyPos(b, 720).x);
+    const r = await menu(foes.map((b) => ({ label: this.battle.label(b), value: b, hint: hint?.(b) })), {
       title,
-      className: 'side',
+      className: 'foes',
+      cols: foes.length,
       onMove: (i) => { this.highlight = foes[i]; },
     });
     this.highlight = null;
@@ -858,11 +860,18 @@ export class BattleScene {
       );
       if (cmd === 'tactic') { await this.tactics(); continue; }
       let orders = new Map<number, Action>();
-      let opening: Opening | undefined = cmd === 'scout' ? 'scout' : cmd === 'run' ? 'run' : undefined;
+      let opening: Opening | undefined = cmd === 'run' ? 'run' : undefined;
       if (cmd === 'order') {
         const o = await this.orders();
         if (!o) continue;
         orders = o;
+      }
+      if (cmd === 'scout') {
+        // (with one left there is nothing to choose)
+        const foes = this.battle.alive('enemy');
+        const t = foes.length === 1 ? foes[0] : await this.pickEnemy('だれを さそう？', (b) => `★${speciesOf(b.data).rank}  ${this.battle.scoutMood(b)}`);
+        if (!t) continue;
+        opening = { scout: t };
       }
       if (cmd === 'item') {
         const o = await this.pickItem();
