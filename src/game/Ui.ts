@@ -158,8 +158,9 @@ export function menu<T>(items: MenuItem<T>[], opts: MenuOpts = {}): Promise<T | 
     };
     handler = (k) => {
       const n = items.length;
-      if (k === 'up') index = (index - cols + n) % n;
-      else if (k === 'down') index = (index + cols) % n;
+      const row = cols >= n ? 1 : cols; // (in a single row, up and down go along it too)
+      if (k === 'up') index = (index - row + n) % n;
+      else if (k === 'down') index = (index + row) % n;
       else if (k === 'left' && cols > 1) index = (index - 1 + n) % n;
       else if (k === 'right' && cols > 1) index = (index + 1) % n;
       else if (k === 'ok') {

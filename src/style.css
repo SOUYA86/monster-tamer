@@ -35,6 +35,10 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
 .menu.cmd2 { left: 2%; top: auto; bottom: 3%; }
 .menu.side { left: auto; right: 2%; top: auto; bottom: 3%; }
 .menu.side.wide { min-width: 30%; }
+.menu.foes { left: 0; right: 0; margin-inline: auto; width: fit-content; min-width: 0; max-width: 98%; top: auto; bottom: 3%; padding: 0.4em 0.7em; }
+.menu.foes .menu-list { column-gap: 0.4em; font-size: 0.94em; }
+.menu.foes .menu-item { gap: 0.2em; }
+.menu.foes .menu-title { margin-bottom: 0.1em; }
 .menu.yesno { left: auto; right: 4%; top: auto; bottom: 31%; min-width: 0; }
 .menu.title-menu { left: 50%; transform: translateX(-50%); top: 42%; min-width: 0; }
 .menu.list { left: 2%; top: 3%; max-height: 70%; min-width: 30%; max-width: 40%; }

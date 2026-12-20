@@ -10,6 +10,7 @@ import {
   type FieldMap, type FieldObj, TILE, VIEW_H, VIEW_W, type Walker, areaMap, drawFigure, drawGate, drawLoot, drawSpring, drawTall, drawTile, isSolid, objAt, openWayHome, scatterLoot, tamerName,
   townMap, walkerPos,
 } from './game/Field';
+import { Battle, type Battler } from './game/Battle';
 import { BattleScene, wait } from './game/BattleScene';
 import { block, confirm, hideMessage, menu, panel, say, uiBusy, uiKey, type MenuItem } from './game/Ui';
 import { isMuted, music, setMuted, sfx, sound, unlockAudio } from './game/Sfx';
@@ -499,6 +500,48 @@ async function trade(who: string, greeting: string, wares: () => Ware[], onRare?
   save(st);
 }
 
+// Skills that are of use outside a battle: healing and reviving. (Statuses do not outlast a battle, so curing them is not.)
+const fieldSkills = (m: MonsterData) => skillsOf(m).map((id) => SKILLS[id]).filter((s) => s.kind === 'heal' || s.kind === 'revive');
+
+async function fieldSkill(): Promise<void> {
+  if (!st.party.some((m) => fieldSkills(m).length)) {
+    await say('いま つかえる とくぎを おぼえている なかまが いない。（HPの 回復と 生きかえらせる とくぎが つかえる）');
+    return;
+  }
+  for (;;) {
+    const user = await pickMonster(st.party, 'だれの とくぎ？', (m) => (m.hp <= 0 ? 'たおれた' : `MP${m.mp}/${statsOf(m).mp}`), (m) => m.hp <= 0 || !fieldSkills(m).length);
+    if (!user) return;
+    let start = 0;
+    for (;;) {
+      // (the battle's own rules, so a skill heals as much and costs as much as it does there)
+      const b = new Battle(st.party, []);
+      const me = b.allies.find((a) => a.data === user)!;
+      const hurt = (a: Battler) => a.data.hp > 0 && a.data.hp < a.stats.hp;
+      const fits = (id: string) => (SKILLS[id].kind === 'revive' ? b.allies.filter((a) => a.data.hp <= 0) : SKILLS[id].target === 'self' ? [me].filter(hurt) : b.allies.filter(hurt));
+      const list = fieldSkills(user);
+      const sk = await menu(list.map((s) => {
+        const why = b.cost(me, s) > user.mp ? '（MPが たりない）' : fits(s.id).length ? '' : s.kind === 'revive' ? '（たおれた なかまは いない）' : '（きずついた なかまは いない）';
+        return { label: s.name, value: s, sub: `${b.cost(me, s)}`, disabled: !!why, hint: s.desc + why };
+      }), { title: `${user.name}  MP${user.mp}/${statsOf(user).mp}`, className: 'wide', start });
+      if (!sk) break;
+      start = list.indexOf(sk);
+      let target: Battler | undefined;
+      if (sk.target === 'ally') {
+        const ok = fits(sk.id);
+        const m = await pickMonster(st.party, `${sk.name}を だれに？`, (x) => (x.hp <= 0 ? 'たおれた' : monsterLine(x)), (x) => !ok.some((a) => a.data === x));
+        if (!m) continue;
+        target = ok.find((a) => a.data === m);
+      }
+      const step = b.castOutside(me, sk.id, target);
+      sfx.heal();
+      await say([
+        `${user.name}は ${sk.name}を つかった！`,
+        ...(step.hits ?? []).filter((h) => h.amount < 0).map((h) => (step.revived ? `${h.target.data.name}が 生きかえった！（HP ${h.target.data.hp}）` : `${h.target.data.name}の HPが ${-h.amount} かいふくした！`)),
+      ]);
+    }
+  }
+}
+
 // The bag on the field.
 async function bag(): Promise<boolean> {
   for (;;) {
@@ -848,6 +891,7 @@ async function fieldMenu(): Promise<void> {
     for (;;) {
       const c = await menu<string>([
         { label: 'つよさ', value: 'status' },
+        { label: 'とくぎ', value: 'skill' },
         { label: 'どうぐ', value: 'items' },
         { label: 'ならびかえ', value: 'order' },
         { label: 'さくせん', value: 'tactic' },
@@ -872,6 +916,7 @@ async function fieldMenu(): Promise<void> {
         const t = await menu((Object.keys(TACTIC_NAME) as Array<keyof typeof TACTIC_NAME>).map((k) => ({ label: TACTIC_NAME[k], value: k, sub: m.tactic === k ? '●' : '' })), { title: m.name });
         if (t) m.tactic = t;
       }
+      if (c === 'skill') await fieldSkill();
       if (c === 'book') await showBook();
       if (c === 'items' && (await bag())) break;
       if (c === 'save') {
