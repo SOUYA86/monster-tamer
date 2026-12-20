@@ -614,7 +614,7 @@ export class BattleScene {
     if (step.fx === 'item') sfx.scout();
     if (step.fx === 'treat') {
       sfx.scout();
-      for (const h of step.hits ?? []) this.addEffect('toss', h.target, '#ff7aa8', 560);
+      for (const h of step.hits ?? []) this.addEffect('toss', h.target, step.color ?? '#ff7aa8', 560);
       await wait(560);
       sfx.sparkle();
       for (const h of step.hits ?? []) {
@@ -780,11 +780,12 @@ export class BattleScene {
   // Something from the bag to go with the scout: an item id, '' for nothing, null when backed out. Not asked with
   // nothing to use, or while one is still working.
   private async pickLure(target: Battler): Promise<string | null> {
-    if (!this.bag || this.battle.lure > 1) return '';
-    const ids = ITEM_ORDER.filter((id) => ITEMS[id].effect.kind === 'lure' && (this.bag!.items[id] ?? 0) > 0);
+    // (only what would do better than what is already working)
+    if (!this.bag) return '';
+    const ids = ITEM_ORDER.filter((id) => lureRate(id) > this.battle.lure && (this.bag!.items[id] ?? 0) > 0);
     if (!ids.length) return '';
     this.highlight = target;
-    const rate = (id: string) => { const e = ITEMS[id].effect; return e.kind === 'lure' ? e.rate : 1; };
+    const rate = lureRate;
     const r = await menu([
       { label: 'そのまま さそう', value: '', hint: this.battle.scoutMood(target) },
       ...ids.map((id) => ({ label: ITEMS[id].name, value: id, sub: `×${this.bag!.items[id]}`, hint: `成功率${rate(id)}倍（この戦い中 ずっと）→ ${this.battle.scoutMood(target, rate(id))}` })),
@@ -858,7 +859,7 @@ export class BattleScene {
       }
       const id = await menu(ids.map((i) => {
         // (a lure with nobody to scout, or on top of another, would be wasted)
-        const no = ITEMS[i].effect.kind !== 'lure' ? '' : this.battle.boss || this.battle.spar ? 'ここでは スカウトできない' : this.battle.lure > 1 ? 'もう こうかが 出ている' : '';
+        const no = ITEMS[i].effect.kind !== 'lure' ? '' : this.battle.boss || this.battle.spar ? 'ここでは スカウトできない' : lureRate(i) <= this.battle.lure ? 'もう おなじくらいの こうかが 出ている' : '';
         return { label: ITEMS[i].name, value: i, sub: `${this.bag!.items[i]}`, disabled: !!no, hint: no || ITEMS[i].desc };
       }), { title: 'どうぐ', className: 'side wide' });
       if (!id) return null;
@@ -924,7 +925,7 @@ export class BattleScene {
       if (cmd === 'scout') {
         // (with one left there is nothing to choose)
         const foes = this.battle.alive('enemy');
-        const title = this.battle.lure > 1 ? 'だれを さそう？（おかしの こうか中）' : 'だれを さそう？';
+        const title = this.battle.lure > 1 ? `だれを さそう？（こうか中 ${this.battle.lure}倍）` : 'だれを さそう？';
         let t: Battler | null = null;
         let item: string | null = null;
         do {
@@ -996,6 +997,12 @@ export function wait(ms: number): Promise<void> {
 function hashf(n: number): number {
   const x = Math.sin(n * 12.9898) * 43758.5453;
   return x - Math.floor(x);
+}
+
+// How much likelier a scout is with this item in effect (1: not that kind of item).
+function lureRate(id: string): number {
+  const e = ITEMS[id].effect;
+  return e.kind === 'lure' ? e.rate : 1;
 }
 
 // A heart, centred on (x, y), about 2r across.
