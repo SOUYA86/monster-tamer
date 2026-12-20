@@ -140,7 +140,7 @@ export class BattleScene {
     // A ring of ground where the wild monsters stand.
     ctx.fillStyle = 'rgba(0,0,0,0.18)';
     ctx.beginPath();
-    ctx.ellipse(W / 2, 335, W * 0.42, 40, 0, 0, Math.PI * 2);
+    ctx.ellipse(W / 2, 335, Math.min(W * 0.42, 400), 40, 0, 0, Math.PI * 2);
     ctx.fill();
 
     for (const b of this.battle.enemies) this.drawBattler(ctx, b, time, W, H);

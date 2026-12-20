@@ -23,6 +23,27 @@ canvas.height = VIEW_H * TILE;
 const ctx = canvas.getContext('2d')!;
 ctx.imageSmoothingEnabled = false;
 
+// Sideways on a phone the picture fills the whole screen: the canvas keeps its height and grows as wide as the phone's
+// shape asks, showing more of the land. Elsewhere it keeps its own shape. (--land is set by the style sheet.)
+const screenEl = document.getElementById('screen')!;
+const isLandscape = () => getComputedStyle(screenEl).getPropertyValue('--land').trim() === '1';
+let hudX = 8;
+function fitCanvas(): void {
+  const r = screenEl.getBoundingClientRect();
+  if (!r.height) return;
+  const land = isLandscape();
+  const w = land ? Math.max(VIEW_W * TILE, Math.min(1300, Math.round((VIEW_H * TILE * r.width) / r.height))) : VIEW_W * TILE;
+  if (w !== canvas.width) {
+    canvas.width = w;
+    ctx.imageSmoothingEnabled = false;
+  }
+  // The place and gold go where the windows start, clear of a notch.
+  hudX = land ? Math.round(((document.getElementById('ui')!.getBoundingClientRect().left - r.left) * w) / r.width) + 8 : 8;
+}
+new ResizeObserver(fitCanvas).observe(screenEl);
+window.addEventListener('resize', fitCanvas);
+fitCanvas();
+
 type Scene = 'title' | 'field' | 'battle';
 let scene: Scene = 'title';
 let st: GameState;
@@ -97,22 +118,76 @@ function dirAt(e: PointerEvent): PadKey | null {
   return Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'up' : 'down';
 }
 dpad.addEventListener('pointerdown', (e) => {
+  if (isLandscape()) return; // (flicks, below)
   e.preventDefault();
   padPointer = e.pointerId;
   try { dpad.setPointerCapture(e.pointerId); } catch { /* (a pointer already gone) */ }
   setPadDir(dirAt(e));
 });
 dpad.addEventListener('pointermove', (e) => {
-  if (e.pointerId === padPointer) setPadDir(dirAt(e));
+  if (e.pointerId === padPointer && !flick) setPadDir(dirAt(e));
 });
 const padUp = (e: PointerEvent) => {
-  if (e.pointerId !== padPointer) return;
+  if (e.pointerId !== padPointer || flick) return;
   padPointer = null;
   setPadDir(null);
 };
 dpad.addEventListener('pointerup', padUp);
 dpad.addEventListener('pointercancel', padUp);
 dpad.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Sideways: anywhere on the left half of the picture (windows aside) is the cross key. It comes to the thumb, and the way
+// the thumb slides is the direction; the centre trails behind, so turning back takes only a short slide. Without a slide,
+// a tap or a hold on one of the drawn arrows (or a little outside it) works as a button.
+const FLICK = 12; // px of slide that makes a direction
+const TRAIL = 22; // px the thumb may lead the centre by
+let flick: { x: number; y: number; slid: boolean; spot: PadKey | null; hold: number } | null = null;
+const moveRing = (dx: number, dy: number) => { dpad.style.transform = dx || dy ? `translate(${dx}px, ${dy}px)` : ''; };
+let ringHome = { x: 0, y: 0 };
+canvas.addEventListener('pointerdown', (e) => {
+  if (!isLandscape() || flick || e.clientX > window.innerWidth / 2) return;
+  e.preventDefault();
+  const r = dpad.getBoundingClientRect();
+  ringHome = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  const near = Math.hypot(e.clientX - ringHome.x, e.clientY - ringHome.y) < r.width * 0.85;
+  const spot = near ? dirAt(e) : null;
+  padPointer = e.pointerId;
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* (a pointer already gone) */ }
+  flick = { x: e.clientX, y: e.clientY, slid: false, spot, hold: window.setTimeout(() => { if (flick && !flick.slid && spot) setPadDir(spot); }, 160) };
+  dpad.classList.add('live');
+  if (!spot) moveRing(e.clientX - ringHome.x, e.clientY - ringHome.y);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!flick || e.pointerId !== padPointer) return;
+  const dx = e.clientX - flick.x;
+  const dy = e.clientY - flick.y;
+  const d = Math.hypot(dx, dy);
+  if (d < FLICK) return;
+  flick.slid = true;
+  // (near a diagonal it keeps the way it was going)
+  const wasAcross = padDir === 'left' || padDir === 'right';
+  const lean = padDir ? (wasAcross ? 1.25 : 0.8) : 1;
+  setPadDir(Math.abs(dx) * lean > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'up' : 'down');
+  if (d > TRAIL) {
+    flick.x = e.clientX - (dx / d) * TRAIL;
+    flick.y = e.clientY - (dy / d) * TRAIL;
+  }
+  moveRing(flick.x - ringHome.x, flick.y - ringHome.y);
+});
+function endFlick(tap: boolean): void {
+  if (!flick) return;
+  clearTimeout(flick.hold);
+  if (tap && !flick.slid && flick.spot) setPadDir(flick.spot);
+  flick = null;
+  padPointer = null;
+  setPadDir(null);
+  dpad.classList.remove('live');
+  moveRing(0, 0);
+}
+canvas.addEventListener('pointerup', (e) => { if (e.pointerId === padPointer) endFlick(true); });
+canvas.addEventListener('pointercancel', (e) => { if (e.pointerId === padPointer) endFlick(false); });
+canvas.addEventListener('contextmenu', (e) => { if (isLandscape()) e.preventDefault(); });
+window.addEventListener('blur', () => endFlick(false));
 window.addEventListener('blur', () => { padPointer = null; setPadDir(null); });
 for (const btn of document.querySelectorAll<HTMLButtonElement>('#pad .ab [data-k]')) {
   const k = btn.dataset.k as PadKey;
@@ -127,6 +202,13 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>('#pad .ab [data-k
   btn.addEventListener('pointercancel', up);
   btn.addEventListener('contextmenu', (e) => e.preventDefault());
 }
+// Hides the browser's own bars, where the browser allows it (shown only sideways).
+const full = document.getElementById('full')!;
+full.hidden = !document.fullscreenEnabled;
+full.addEventListener('click', () => {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { full.hidden = true; });
+});
 document.getElementById('mute')!.addEventListener('click', (e) => {
   setMuted(!isMuted());
   (e.target as HTMLButtonElement).textContent = isMuted() ? '音OFF' : '音ON';
@@ -814,14 +896,16 @@ function drawField(time: number): void {
   const pp = walkerPos(player);
   let camX = pp.x * TILE + TILE / 2 - W / 2;
   let camY = pp.y * TILE + TILE / 2 - H / 2;
-  camX = Math.max(0, Math.min(map.w * TILE - W, camX));
+  // (a map narrower than the picture sits in its middle, with woods around)
+  camX = map.w * TILE < W ? (map.w * TILE - W) / 2 : Math.max(0, Math.min(map.w * TILE - W, camX));
   camY = Math.max(0, Math.min(map.h * TILE - H, camY));
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, W, H);
   const x0 = Math.floor(camX / TILE);
   const y0 = Math.floor(camY / TILE);
+  const cols = Math.ceil(W / TILE);
   for (let ty = y0; ty <= y0 + VIEW_H + 1; ty++) {
-    for (let tx = x0; tx <= x0 + VIEW_W + 1; tx++) {
+    for (let tx = x0; tx <= x0 + cols + 1; tx++) {
       drawTile(ctx, map, tx, ty, Math.round(tx * TILE - camX), Math.round(ty * TILE - camY), time);
     }
   }
@@ -829,8 +913,8 @@ function drawField(time: number): void {
   type Thing = { y: number; draw: () => void };
   const things: Thing[] = [];
   for (let ty = y0 - 1; ty <= y0 + VIEW_H + 2; ty++) {
-    for (let tx = x0 - 1; tx <= x0 + VIEW_W + 1; tx++) {
-      if (map.tiles[ty]?.[tx] === 'T') things.push({ y: ty, draw: () => drawTall(ctx, map, tx, ty, Math.round(tx * TILE - camX), Math.round(ty * TILE - camY)) });
+    for (let tx = x0 - 1; tx <= x0 + cols + 1; tx++) {
+      if ((map.tiles[ty]?.[tx] ?? 'T') === 'T') things.push({ y: ty, draw: () => drawTall(ctx, map, tx, ty, Math.round(tx * TILE - camX), Math.round(ty * TILE - camY)) });
     }
   }
   for (const o of map.objs) {
@@ -884,9 +968,9 @@ function drawField(time: number): void {
   ctx.font = '16px "DotGothic16", monospace';
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  ctx.fillRect(8, 8, 220, 28);
+  ctx.fillRect(hudX, 8, 220, 28);
   ctx.fillStyle = '#fff';
-  ctx.fillText(`${map.area?.name ?? 'まものの町'}  ${st.gold}G`, 16, 28);
+  ctx.fillText(`${map.area?.name ?? 'まものの町'}  ${st.gold}G`, hudX + 8, 28);
 }
 
 function drawTitle(time: number): void {
@@ -907,7 +991,7 @@ function drawTitle(time: number): void {
   cast.forEach(([m, c], i) => {
     const spr = getSprite(m, c, { dx: i < 3 ? 1 : -1, dy: 1 }, { kind: 'idle', time: time + i * 200 });
     if (!spr) return;
-    const x = 80 + i * 110;
+    const x = W / 2 - 280 + i * 110;
     ctx.drawImage(spr, x - 48, 360, 96, 136);
   });
   ctx.textAlign = 'center';

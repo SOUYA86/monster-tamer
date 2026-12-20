@@ -11,6 +11,7 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
 #ui { position: absolute; inset: 0; pointer-events: none; font-size: clamp(11px, 2.6cqw, 19px); }
 #ui > * { pointer-events: auto; }
 #mute { position: absolute; right: 6px; bottom: -0px; transform: translateY(100%); font: inherit; font-size: 12px; background: #333; color: #ccc; border: 1px solid #666; border-radius: 4px; padding: 2px 8px; margin-top: 4px; }
+#full { display: none; }
 #help { color: #889; font-size: 13px; margin: 14px 0 0; }
 
 .win { position: absolute; background: var(--win-bg); border: 3px solid var(--win-border); border-radius: 8px; box-shadow: 0 0 0 2px #000, 0 4px 12px rgba(0,0,0,0.5); padding: 0.5em 0.8em; line-height: 1.5; }
@@ -100,26 +101,33 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
 .ab small { font-size: calc(var(--cell) * 0.19); color: #d0d0e0; white-space: nowrap; }
 .ab button.down { filter: brightness(1.5); transform: scale(0.94); }
 
-/* Sideways on a touch screen. */
+/* Sideways on a touch screen: the picture fills the phone, the keys lie over its two edges, see-through, and the
+   windows keep to the space between them. */
 @media (pointer: coarse) and (orientation: landscape) {
   html, body { overflow: hidden; }
   #app {
-    /* The screen first: as tall as the phone, and the buttons take what width is left beside it (but no smaller than
-       a thumb needs, which is where a short, wide-enough phone gives up some of the screen). */
-    --fit-h: calc((100dvh - 8px) * 720 / 528);
-    --cell: clamp(32px, calc((100vw - var(--fit-h) - 20px) / 6.2), 44px);
-    --side: calc(var(--cell) * 3 + 8px);
-    height: 100dvh; padding: 4px max(4px, env(safe-area-inset-right)) 4px max(4px, env(safe-area-inset-left));
-    display: grid; grid-template-columns: var(--side) minmax(0, 1fr) var(--side); grid-template-areas: 'dpad screen ab';
-    align-items: center; justify-items: center; gap: 0;
+    --in-l: env(safe-area-inset-left, 0px);
+    --in-r: env(safe-area-inset-right, 0px);
+    --a: clamp(58px, 19dvh, 74px);
+    --b: calc(var(--a) * 0.8);
+    --left: calc(92px + var(--in-l));
+    --right: calc(var(--a) + 14px + var(--in-r));
+    position: fixed; inset: 0; height: 100dvh; padding: 0; display: block;
   }
-  #screen { grid-area: screen; width: min(100%, var(--fit-h)); }
-  #pad { display: contents; --cell: inherit; }
-  .dpad { grid-area: dpad; }
-  .ab { grid-area: ab; grid-template-columns: calc(var(--cell) * 1.3) calc(var(--cell) * 1.4); grid-template-rows: calc(var(--cell) * 1.2) calc(var(--cell) * 1.2); }
-  .ab .a { width: calc(var(--cell) * 1.3); height: calc(var(--cell) * 1.3); }
-  .ab .b { width: calc(var(--cell) * 1.12); height: calc(var(--cell) * 1.12); }
-  .ab small { font-size: max(9px, calc(var(--cell) * 0.22)); }
+  #screen { --land: 1; width: 100%; height: 100%; aspect-ratio: auto; }
+  #game-canvas { border-radius: 0; object-fit: cover; touch-action: none; }
+  #ui { inset: 0 var(--right) max(0px, calc(env(safe-area-inset-bottom) - 8px)) var(--left); font-size: clamp(11px, min(calc((100vw - var(--left) - var(--right)) * 0.026), 3.6dvh), 19px); }
+  .battle-status { font-size: max(8.5px, 1em); max-width: 99%; }
+  #pad { display: contents; }
+  .dpad { --cell: 28px; position: absolute; left: calc(4px + var(--in-l)); bottom: 16dvh; pointer-events: none; opacity: 0.6; }
+  .dpad.live { opacity: 0.85; }
+  .ab { position: absolute; right: calc(7px + var(--in-r)); bottom: 8dvh; display: flex; flex-direction: column-reverse; align-items: center; gap: 12px; }
+  .ab button { opacity: 0.8; }
+  .ab .a { width: var(--a); height: var(--a); }
+  .ab .b { width: var(--b); height: var(--b); }
+  .ab b { font-size: calc(var(--a) * 0.32); }
+  .ab small { font-size: 10px; }
   .ab .more { display: none; }
-  #mute { position: fixed; top: max(6px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); bottom: auto; transform: none; margin: 0; }
+  #mute, #full { position: absolute; top: 6px; right: calc(8px + var(--in-r)); bottom: auto; transform: none; margin: 0; min-width: 52px; padding: 4px 6px; opacity: 0.8; }
+  #full:not([hidden]) { display: block; top: 36px; font: inherit; font-size: 12px; background: #333; color: #ccc; border: 1px solid #666; border-radius: 4px; }
 }
