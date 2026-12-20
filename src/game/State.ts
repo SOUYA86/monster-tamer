@@ -17,7 +17,7 @@ export interface GameState {
   nextUid: number;
   items: Record<string, number>; // the bag
   floor?: number; // the floor of the area it is on (from 1)
-  loot?: { area: string; floors: Record<number, Loot[]> }; // what lies about on this outing
+  loot?: { area: string; floors: Record<number, Loot[]>; folk?: Record<number, Folk[]> }; // what lies about, and who is met, on this outing
   springs?: string[]; // areas whose spring (before the boss) has been reached
 }
 
@@ -27,6 +27,16 @@ export interface Loot {
   y: number;
   item?: string;
   gold?: number;
+}
+
+// Someone met in an area: a healer or a seller asking gold, or a tamer to spar with.
+export interface Folk {
+  kind: 'nurse' | 'peddler' | 'tamer';
+  x: number;
+  y: number;
+  look: number; // which of the tamers' looks and names
+  team?: Array<[species: string, level: number, plus: number]>;
+  done?: boolean; // the tamer is beaten, the seller's rare thing is sold
 }
 
 export const PARTY_MAX = 3;

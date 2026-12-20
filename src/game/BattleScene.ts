@@ -74,8 +74,8 @@ export class BattleScene {
   private status: HTMLDivElement;
   private startTime = performance.now();
 
-  constructor(party: MonsterData[], foes: MonsterData[], area: Area | null, boss: boolean, bag: Bag | null = null) {
-    this.battle = new Battle(party, foes, boss);
+  constructor(party: MonsterData[], foes: MonsterData[], area: Area | null, boss: boolean, bag: Bag | null = null, spar = false) {
+    this.battle = new Battle(party, foes, boss, spar);
     this.area = area;
     this.bag = bag;
     for (const b of [...this.battle.allies, ...this.battle.enemies]) {
@@ -849,10 +849,10 @@ export class BattleScene {
         [
           { label: 'たたかう', value: 'fight', hint: 'なかまが さくせんどおりに たたかう' },
           { label: 'めいれい', value: 'order', hint: 'ひとりずつ こうどうを えらぶ' },
-          { label: 'スカウト', value: 'scout', hint: '力を見せて なかまに さそう', disabled: this.battle.boss },
+          { label: 'スカウト', value: 'scout', hint: '力を見せて なかまに さそう', disabled: this.battle.boss || this.battle.spar },
           { label: 'どうぐ', value: 'item', hint: 'テイマーが どうぐを つかう（なかまは さくせんどおりに うごく）', disabled: !this.bag },
           { label: 'さくせん', value: 'tactic', hint: 'なかまの たたかいかたを かえる' },
-          { label: 'にげる', value: 'run', hint: 'たたかいから にげる' },
+          this.battle.spar ? { label: 'こうさん', value: 'run', hint: '手合わせを やめる' } : { label: 'にげる', value: 'run', hint: 'たたかいから にげる' },
         ],
         { className: 'cmd', cancel: false, cols: 2 },
       );
@@ -880,7 +880,7 @@ export class BattleScene {
     const { exp, gold } = this.battle.rewards();
     sfx.win();
     this.cheerAt = performance.now();
-    await say([`まものたちを やっつけた！`, `${gold}ゴールドを 手に入れた！`]);
+    await say([this.battle.spar ? '手合わせに 勝った！' : `まものたちを やっつけた！`, `${gold}ゴールドを 手に入れた！`]);
     onGold(gold);
     const alive = this.battle.alive('ally');
     const each = Math.max(1, Math.floor(exp / Math.max(1, alive.length)) + Math.floor(exp * 0.15));

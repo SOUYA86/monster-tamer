@@ -77,6 +77,20 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
 .sk.none { background: transparent; color: #889; border: 1px dashed #556; }
 .det-next, .det-desc { margin-top: 0.3em; color: #ccd; font-size: 0.9em; }
 
+/* Two parents side by side before breeding. */
+.panel.compare { left: 1%; right: 1%; top: 1.5%; height: 85%; overflow-y: auto; font-size: 0.86em; line-height: 1.35; padding: 0.4em 0.7em; }
+.cmp { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 0.8em; row-gap: 0.1em; align-items: center; }
+.cmp > span { color: #aab; text-align: center; white-space: nowrap; }
+.cmp > b { text-align: center; }
+.cmp > b.up { color: #ffe070; }
+.cmp-head { display: flex; gap: 0.6em; align-items: center; border-bottom: 1px solid #666; padding-bottom: 0.2em; }
+.cmp-head canvas { width: 3.4em; height: 4.8em; margin: -0.9em 0 0; image-rendering: pixelated; }
+.cmp-head div { display: flex; flex-direction: column; min-width: 0; white-space: nowrap; }
+.cmp-head small { color: #8fb8e8; }
+.cmp-head span { color: #bbc; }
+.cmp-head i { color: #ffe070; font-style: normal; }
+.menu.comparemenu { left: 0; right: 0; margin-inline: auto; width: fit-content; top: auto; bottom: 1.5%; padding: 0.2em 0.8em; }
+
 /* On-screen pad (touch screens). Upright: under the screen, cross key left, A/B right. Sideways: the
    cross key at the screen's left and the buttons at its right, the screen as large as the height lets it be. */
 #pad { --cell: min(56px, 17vw); display: none; width: min(100%, 720px); justify-content: space-between; align-items: center; padding: 8px 14px; touch-action: none; }

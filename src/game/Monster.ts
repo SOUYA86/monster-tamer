@@ -273,8 +273,12 @@ export function breedPlan(pedigree: MonsterData, partner: MonsterData, child: Sp
   return { known: known.slice(0, KIT_MAX), pool };
 }
 
-export function breed(pedigree: MonsterData, partner: MonsterData): MonsterData {
-  const child = breedResult(pedigree, partner);
+// The species the child may be: what the two make together, or either parent's own.
+export function breedChoices(pedigree: MonsterData, partner: MonsterData): Species[] {
+  return [...new Set([breedResult(pedigree, partner), speciesOf(pedigree), speciesOf(partner)])];
+}
+
+export function breed(pedigree: MonsterData, partner: MonsterData, child = breedResult(pedigree, partner)): MonsterData {
   const plus = breedPlus(pedigree, partner);
   const plan = breedPlan(pedigree, partner, child);
   const m = createMonster(child.id, 1, plus);

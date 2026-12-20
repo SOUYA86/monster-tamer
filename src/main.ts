@@ -1,13 +1,13 @@
 import './style.css';
 import { AREAS, ELEMENT_NAME, FAMILY_NAME, KIT_MAX, LEARN, SKILLS, SKILL_EVOLVE, SPECIES, STAT_NAME, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, evolveAny, floorLevels, resistOf, type Area, type Element, type Family, type Species } from './game/data';
-import { ITEMS, ITEM_ORDER, rollDrop, shopStock } from './game/items';
+import { ITEMS, ITEM_ORDER, peddlerStock, rollDrop, rollPrize, shopStock, type Ware } from './game/items';
 import {
-  BREED_LEVEL, type MonsterData, TACTIC_NAME, breed, breedPlan, breedPlus, breedResult,
+  BREED_LEVEL, type MonsterData, TACTIC_NAME, breed, breedChoices, breedResult,
   createMonster, expToNext, healFull, knownOf, learnNew, maxLevel, poolOf, settleLearn, skillsOf, speciesOf, statsOf, traitsOf,
 } from './game/Monster';
 import { PARTY_MAX, type GameState, addItem, addMonster, hasSave, load, newGame, save, takeItem } from './game/State';
 import {
-  type FieldMap, type FieldObj, TILE, VIEW_H, VIEW_W, type Walker, areaMap, drawFigure, drawGate, drawLoot, drawSpring, drawTall, drawTile, isSolid, objAt, openWayHome, scatterLoot,
+  type FieldMap, type FieldObj, TILE, VIEW_H, VIEW_W, type Walker, areaMap, drawFigure, drawGate, drawLoot, drawSpring, drawTall, drawTile, isSolid, objAt, openWayHome, scatterLoot, tamerName,
   townMap, walkerPos,
 } from './game/Field';
 import { BattleScene, wait } from './game/BattleScene';
@@ -336,14 +336,18 @@ async function travel(place: string, floor = 1, back = false): Promise<void> {
   busy = true;
   sfx.warp();
   await fadeTo(1);
+  let rested = false;
   if (place === 'town') {
+    // Back in town, everyone is rested.
+    rested = st.party.some((m) => m.hp < statsOf(m).hp || m.mp < statsOf(m).mp);
+    for (const m of [...st.party, ...st.ranch]) healFull(m);
     const m = townMap(st);
     const from = map?.area ? m.objs.find((o) => (o.kind === 'gate' && o.area === map.area!.id) || (o.kind === 'portal' && !map.area!.gate)) : null;
     enterMap(m, from ? from.x : m.start.x, from ? from.y + 1 : m.start.y);
     save(st);
   } else {
     const area = areaById(place)!;
-    if (!map?.area) st.loot = scatterLoot(area); // (setting out anew)
+    if (!map?.area || st.loot?.area !== area.id) st.loot = scatterLoot(area); // (setting out anew)
     const m = areaMap(area, st, floor);
     const at = back ? m.end : m.start;
     enterMap(m, at.x, at.y);
@@ -353,6 +357,7 @@ async function travel(place: string, floor = 1, back = false): Promise<void> {
   await fadeTo(0);
   busy = false;
   if (map.area) void say(`― ${map.area.name} ${floorName(map.area, map.floor)} ―`, { auto: 1200 });
+  else if (rested) void say('町に もどって HPと MPが すっかり かいふくした！', { auto: 1000 });
 }
 
 async function fadeTo(target: number): Promise<void> {
@@ -385,6 +390,9 @@ async function interact(): Promise<void> {
     else if (o.kind === 'portal') await portal();
     else if (o.kind === 'item') await pickUp(o);
     else if (o.kind === 'spring') await spring();
+    else if (o.kind === 'nurse') await nurse();
+    else if (o.kind === 'peddler') await peddler(o);
+    else if (o.kind === 'tamer') await tamer(o);
   } finally {
     hideMessage();
     busy = false;
@@ -446,8 +454,13 @@ async function portal(): Promise<void> {
 
 // --- town services ------------------------------------------------------------------------
 
-async function shop(): Promise<void> {
-  await say('道具屋「いらっしゃい！ 旅の おともに どうぐは いかが？」');
+function shop(): Promise<void> {
+  return trade('道具屋', '「いらっしゃい！ 旅の おともに どうぐは いかが？」', () => shopStock(st.cleared.length).map((id) => ({ id, price: ITEMS[id].price })));
+}
+
+// Buying and selling with someone.
+async function trade(who: string, greeting: string, wares: () => Ware[], onRare?: () => void): Promise<void> {
+  await say(`${who}${greeting}`);
   for (;;) {
     const c = await menu<string>([
       { label: 'かう', value: 'buy' },
@@ -457,20 +470,20 @@ async function shop(): Promise<void> {
     if (!c || c === 'quit') break;
     if (c === 'buy') {
       for (;;) {
-        const stock = shopStock(st.cleared.length);
-        const id = await menu(stock.map((i) => ({ label: ITEMS[i].name, value: i, sub: `${ITEMS[i].price}G`, disabled: ITEMS[i].price > st.gold, hint: `${ITEMS[i].desc}（もちもの ${st.items[i] ?? 0}）` })), { title: `かう  ${st.gold} G`, className: 'wide' });
-        if (!id) break;
-        const it = ITEMS[id];
-        const most = Math.min(99 - (st.items[id] ?? 0), Math.floor(st.gold / it.price));
-        if (most <= 0) { await say('道具屋「それ以上は もてないよ。」'); continue; }
+        const w = await menu(wares().map((x) => ({ label: `${x.rare ? '★' : ''}${ITEMS[x.id].name}`, value: x, sub: `${x.price}G`, disabled: x.price > st.gold, hint: `${ITEMS[x.id].desc}（${x.rare ? '1こ かぎり・' : ''}もちもの ${st.items[x.id] ?? 0}）` })), { title: `かう  ${st.gold} G`, className: 'wide' });
+        if (!w) break;
+        const it = ITEMS[w.id];
+        const most = Math.min(w.rare ? 1 : 99, 99 - (st.items[w.id] ?? 0), Math.floor(st.gold / w.price));
+        if (most <= 0) { await say(`${who}「それ以上は もてないよ。」`); continue; }
         const counts = [1, 3, 5, 10, 99].filter((n) => n <= most);
         if (!counts.includes(most) && most < 99) counts.push(most);
-        const n = await menu(counts.map((k) => ({ label: `${k}こ`, value: k, sub: `${k * it.price}G` })), { title: it.name });
+        const n = await menu(counts.map((k) => ({ label: `${k}こ`, value: k, sub: `${k * w.price}G` })), { title: it.name });
         if (!n) continue;
-        st.gold -= n * it.price;
-        addItem(st, id, n);
+        st.gold -= n * w.price;
+        addItem(st, w.id, n);
+        if (w.rare) onRare?.();
         sfx.heal();
-        await say(`道具屋「${it.name}を ${n}こだね。まいど！」`, { auto: 700 });
+        await say(`${who}「${it.name}を ${n}こだね。まいど！」`, { auto: 700 });
       }
     } else {
       for (;;) {
@@ -539,6 +552,65 @@ async function bag(): Promise<boolean> {
       await settlePending(m);
     }
   }
+}
+
+// --- people met in the areas ---------------------------------------------------------------
+
+// A healer on the road: everything filled again, the fallen too, for gold.
+async function nurse(): Promise<void> {
+  const price = 6 + floorLevels(map.area!, map.floor)[1] * 3;
+  const hurt = st.party.some((m) => m.hp < statsOf(m).hp || m.mp < statsOf(m).mp);
+  if (!hurt) {
+    await say('旅の神官「みなさん お元気そうですね。どうか お気をつけて。」');
+    return;
+  }
+  await say(['旅の神官「おつかれの ようですね。」', `「${price}ゴールドの ご寄付で みなさんを いやしましょう。たおれた まものも 元気に なりますよ。」`]);
+  if (st.gold < price) {
+    await say(`旅の神官「…おや、ゴールドが たりないようです。」（いま ${st.gold}G）`);
+    return;
+  }
+  if (!(await confirm(`${price}ゴールドを はらって かいふくしますか？（いま ${st.gold}G）`))) return;
+  st.gold -= price;
+  for (const m of st.party) healFull(m);
+  sfx.heal();
+  save(st);
+  await say('なかまたちの HPと MPが すっかり かいふくした！');
+}
+
+async function peddler(o: FieldObj): Promise<void> {
+  const f = o.folk!;
+  const tier = AREAS.indexOf(map.area!);
+  await trade('行商人', '「やあ、こんな ところで お客さんとは！ めずらしい ものも あるよ。」', () => peddlerStock(tier, f.look, !!f.done), () => { f.done = true; });
+  save(st);
+}
+
+// Another tamer: a friendly bout. Losing costs nothing but the fall (they come round with 1 HP); winning gives
+// more experience than the wild ones do, and something good, once an outing.
+async function tamer(o: FieldObj): Promise<void> {
+  const f = o.folk!;
+  const who = tamerName(f);
+  if (f.done) {
+    await say(`${who}「いい 手合わせだった！ この先も がんばれよ！」`);
+    return;
+  }
+  if (!st.party.some((m) => m.hp > 0)) return;
+  const team = f.team!.slice(0, Math.max(1, Math.min(3, st.party.length)));
+  await say([`${who}「きみも まもの使いか！ ひとつ 手合わせ しないか？」`, `（あいて: Lv${team[0][1]}くらいの まもの ${team.length}匹。負けても ぜんめつには ならない）`]);
+  if (!(await confirm('手合わせを しますか？'))) return;
+  hideMessage();
+  const foes = team.map(([id, lv, plus]) => createMonster(id, lv, plus));
+  const outcome = await fight(foes, map.area, false, `${who}が しょうぶを しかけてきた！`, true);
+  busy = true;
+  if (outcome === 'win') {
+    f.done = true;
+    const prize = rollPrize(AREAS.indexOf(map.area!));
+    addItem(st, prize);
+    sfx.sparkle();
+    await say([`${who}「まいった！ きみの まものは よく 育っているな。」`, `「これは お礼だ。うけとってくれ！」`, `${ITEMS[prize].name}を もらった！（${ITEMS[prize].desc}）`]);
+  } else {
+    await say(`${who}「いい しょうぶだった。また いつでも 相手に なるぞ！」`);
+  }
+  save(st);
 }
 
 async function healer(): Promise<void> {
@@ -612,14 +684,7 @@ async function pickMonster(list: MonsterData[], title: string, extra?: (m: Monst
     const m = list[i];
     det.innerHTML = detailHtml(m);
     det.prepend(port);
-    const sp = speciesOf(m);
-    const spr = getSprite(sp.model, sp.color, { dx: 1, dy: 1 }, { kind: 'still' }, sp.tints, sp.variant);
-    port.width = 96;
-    port.height = 136;
-    const c = port.getContext('2d')!;
-    c.imageSmoothingEnabled = false;
-    c.clearRect(0, 0, 96, 136);
-    if (spr) c.drawImage(spr, 0, 0, 96, 136);
+    paintPortrait(port, m);
   };
   const r = await menu(
     list.map((m) => ({ label: m.name, value: m, sub: extra?.(m) ?? monsterLine(m), disabled: disabled?.(m) })),
@@ -683,16 +748,8 @@ async function breeder(): Promise<void> {
     return st.seen.includes(r.id) ? `→ ${r.name}` : '→ ？？？';
   }, (m) => !ready(m));
   if (!partner) return;
-  const child = breedResult(pedigree, partner);
-  const plus = breedPlus(pedigree, partner);
-  const label = (id: string) => (SKILLS[id] ? SKILLS[id].name : `〈${TRAITS[id].name}〉`);
-  const plan = breedPlan(pedigree, partner, child);
-  await say([
-    `生まれた ときから: ${plan.known.length ? plan.known.map(label).join('・') : 'なし'}`,
-    `成長して おぼえられる: ${plan.pool.length}こ（${plan.pool.slice(0, 6).map(label).join('・')}${plan.pool.length > 6 ? ' ほか' : ''}）`,
-  ]);
-  if (!(await confirm(`${pedigree.name} と ${partner.name} から ${child.name}(+${plus}) が 生まれる。よいか？`))) return;
-  const baby = breed(pedigree, partner);
+  const baby = await chooseChild(pedigree, partner);
+  if (!baby) return;
   for (const list of [st.party, st.ranch]) {
     for (const p of [pedigree, partner]) {
       const i = list.indexOf(p);
@@ -705,6 +762,52 @@ async function breeder(): Promise<void> {
   if (!st.party.length) st.party.push(st.ranch.pop()!);
   await say([`なんと！ ${baby.name}が 生まれた！`, `（+${baby.plus}  ${st.party.includes(baby) ? 'パーティに くわわった' : '牧場に あずけた'}）`]);
   save(st);
+}
+
+// The two parents side by side, then which species the child is to be; null if the player thinks better of it.
+async function chooseChild(pedigree: MonsterData, partner: MonsterData): Promise<MonsterData | null> {
+  for (;;) {
+    const both = panel(compareHtml(pedigree, partner), 'compare');
+    [pedigree, partner].forEach((m, i) => paintPortrait(both.querySelectorAll('canvas')[i], m, i ? -1 : 1));
+    // (small letters rather than anything out of sight)
+    for (let k = 100; k > 60 && both.scrollHeight > both.clientHeight + 1; k -= 4) both.style.fontSize = `${k * 0.0086}em`;
+    const go = await menu([{ label: '子の 種族を えらぶ', value: true }, { label: 'やめる', value: false }], { className: 'comparemenu', cols: 2 });
+    both.remove();
+    if (!go) return null;
+    const choices = breedChoices(pedigree, partner);
+    const babies = choices.map((sp) => breed(pedigree, partner, sp));
+    const kind = (m: MonsterData) => (m.species === pedigree.species ? '親1と おなじ' : m.species === partner.species ? '親2と おなじ' : '新しい種族');
+    for (;;) {
+      const baby = await pickMonster(babies, `生まれる子 (+${babies[0].plus})`, kind);
+      if (!baby) break; // (back to the parents)
+      if (await confirm(`${pedigree.name}と ${partner.name}から ${baby.name}(+${baby.plus})が 生まれる。親は いなくなるが よいか？`)) return baby;
+    }
+  }
+}
+
+function compareHtml(a: MonsterData, b: MonsterData): string {
+  const [x, y] = [statsOf(a), statsOf(b)];
+  const head = (m: MonsterData, tag: string) => {
+    const sp = speciesOf(m);
+    return `<div class="cmp-head"><canvas width="96" height="136"></canvas><div><small>${tag}</small><b>${m.name}</b><span>${FAMILY_NAME[sp.family]} ★${sp.rank} <i>+${m.plus}</i></span><span>Lv${m.level} / ${maxLevel(m)}</span></div></div>`;
+  };
+  const row = (k: keyof typeof STAT_NAME) => `<b class="${x[k] > y[k] ? 'up' : ''}">${x[k]}</b><span>${STAT_NAME[k]}</span><b class="${y[k] > x[k] ? 'up' : ''}">${y[k]}</b>`;
+  const skills = (m: MonsterData) => `<div>${skillsOf(m).map((id) => `<span class="sk${SKILLS[id].signature ? ' sig' : ''}">${SKILLS[id].name}</span>`).join('') || 'なし'}</div>`;
+  const traits = (m: MonsterData) => `<div>${traitsOf(m).map((id) => `<span class="sk tr">${TRAITS[id].name}</span>`).join('') || 'なし'}</div>`;
+  const res = (m: MonsterData) => `<div>${resistText(speciesOf(m))}</div>`;
+  return `<div class="cmp">${head(a, '親1（血統）')}<span></span>${head(b, '親2（相手）')}
+    ${(Object.keys(STAT_NAME) as Array<keyof typeof STAT_NAME>).map(row).join('')}
+    ${skills(a)}<span>とくぎ</span>${skills(b)}${traits(a)}<span>体質</span>${traits(b)}${res(a)}<span>耐性</span>${res(b)}</div>`;
+}
+
+function paintPortrait(port: HTMLCanvasElement, m: MonsterData, dx = 1): void {
+  const sp = speciesOf(m);
+  const spr = getSprite(sp.model, sp.color, { dx, dy: 1 }, { kind: 'still' }, sp.tints, sp.variant);
+  port.width = 96;
+  port.height = 136;
+  const c = port.getContext('2d')!;
+  c.imageSmoothingEnabled = false;
+  if (spr) c.drawImage(spr, 0, 0, 96, 136);
 }
 
 // Something learned while it already has eight: the player picks one to forget (or gives up the new one).
@@ -844,22 +947,22 @@ async function bossBattle(o: FieldObj): Promise<void> {
   await fight(foes, area, true, `${b.name}が おそいかかってきた！`);
 }
 
-async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intro: string): Promise<void> {
+async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intro: string, spar = false): Promise<string> {
   busy = true;
   held.clear();
   for (const f of foes) if (!st.seen.includes(f.species)) st.seen.push(f.species);
   const fighters = st.party.filter((m) => m.hp > 0);
   if (!fighters.length) {
     busy = false;
-    return;
+    return 'none';
   }
-  battle = new BattleScene(st.party, foes, area, boss, { items: st.items, take: (id) => takeItem(st, id) });
+  battle = new BattleScene(st.party, foes, area, boss, { items: st.items, take: (id) => takeItem(st, id) }, spar);
   scene = 'battle';
   const outcome = await battle.run(intro);
   if (outcome === 'win') {
     await battle.rewards((g) => (st.gold += g), settlePending, st.ranch);
     const drops: string[] = [];
-    for (const f of foes) {
+    for (const f of spar ? [] : foes) {
       const d = rollDrop(speciesOf(f).rank, boss && f === foes[0], battle.dropRate);
       if (d) drops.push(d);
     }
@@ -885,6 +988,9 @@ async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intr
     } else {
       await say(`${m.name}は さびしそうに 去っていった…`);
     }
+  } else if (outcome === 'lose' && spar) {
+    sfx.lose();
+    await say(['手合わせに 負けてしまった…', 'なかまたちは HP1で 立ちあがった。']);
   } else if (outcome === 'lose') {
     sfx.lose();
     await say(['なかまたちは ぜんめつした…', '目の前が まっくらに なった。']);
@@ -900,8 +1006,10 @@ async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intr
     await say(['いやしの神官「おお、気がつきましたか。」', '（ゴールドが 半分に なった）']);
     save(st);
     busy = false;
-    return;
+    return outcome;
   }
+  // After a friendly bout, those who fell in it get up again.
+  if (spar) for (const m of fighters) m.hp = Math.max(1, m.hp);
   battle.close();
   battle = null;
   scene = 'field';
@@ -909,6 +1017,7 @@ async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intr
   stepsSinceFight = 0;
   save(st);
   busy = false;
+  return outcome;
 }
 
 // --- title ---------------------------------------------------------------------------------------
@@ -924,6 +1033,7 @@ async function title(): Promise<void> {
     if (loaded) {
       st = loaded;
       const area = areaById(st.place);
+      if (area && (st.loot?.area !== area.id || !st.loot.folk)) st.loot = scatterLoot(area); // (an older save)
       const m = area ? areaMap(area, st, st.floor || 1) : townMap(st);
       // (a save from before the areas had floors starts at the way in)
       const fits = (!area || st.floor) && !isSolid(m, st.x, st.y) && !objAt(m, st.x, st.y);
@@ -1110,3 +1220,4 @@ void title();
 (window as unknown as { __breed: () => unknown }).__breed = () => (st && !busy ? breeder() : 'busy');
 (window as unknown as { __give: (id: string, lv: number) => unknown }).__give = (id: string, lv: number) => st && addMonster(st, createMonster(id, lv));
 (window as unknown as { __go: (id: string, floor?: number) => unknown }).__go = (id: string, floor = 1) => (st && !busy ? travel(id, floor) : 'busy');
+(window as unknown as { __st: () => unknown }).__st = () => st;
