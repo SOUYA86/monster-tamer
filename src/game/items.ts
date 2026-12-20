@@ -72,9 +72,9 @@ export function rollDrop(rank: number, boss: boolean, rate = 1): string | null {
 }
 
 // What lies on the ground in the area numbered `tier` (0 the first): mostly things to heal with, now and then a fruit.
-export function rollLoot(tier: number): { item?: string; gold?: number } {
+export function rollLoot(tier: number, gold = true): { item?: string; gold?: number } {
   const r = Math.random();
-  if (r < 0.2) return { gold: Math.round((12 + tier * 22) * (0.7 + Math.random() * 0.8)) };
+  if (gold && r < 0.2) return { gold: Math.round((12 + tier * 22) * (0.7 + Math.random() * 0.8)) };
   if (r < 0.26) {
     const fruits = ['fruitHp', 'fruitMp', 'fruitAtk', 'fruitDef', 'fruitAgi', 'fruitWis'];
     return { item: fruits[Math.floor(Math.random() * fruits.length)] };
@@ -86,4 +86,28 @@ export function rollLoot(tier: number): { item?: string; gold?: number } {
   let x = Math.random() * table.reduce((n, [, w]) => n + w, 0);
   for (const [id, w] of table) if ((x -= w) <= 0) return { item: id };
   return { item: 'herb' };
+}
+
+const FRUITS = ['fruitHp', 'fruitMp', 'fruitAtk', 'fruitDef', 'fruitAgi', 'fruitWis'];
+// What a tamer gives whoever beats them: better than what lies about.
+export function rollPrize(tier: number): string {
+  if (Math.random() < 0.45) return FRUITS[Math.floor(Math.random() * FRUITS.length)];
+  const list = tier < 2 ? ['bigherb', 'ether', 'shard', 'treat'] : ['shard', 'ether', 'lifewater'];
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+export interface Ware {
+  id: string;
+  price: number;
+  rare?: boolean; // only the one
+}
+// What a seller met in the area numbered `tier` has: things for the way, a little dearer than in town, and one rare fruit.
+export function peddlerStock(tier: number, look: number, sold: boolean): Ware[] {
+  const ids = ['herb', 'antidote', 'feather', 'treat', 'bigherb'];
+  if (tier >= 1) ids.push('panacea', 'ether');
+  if (tier >= 2) ids.push('shard');
+  if (tier >= 4) ids.push('lifewater');
+  const list: Ware[] = ids.map((id) => ({ id, price: Math.ceil(ITEMS[id].price * 1.2) }));
+  if (!sold) list.push({ id: FRUITS[look % FRUITS.length], price: 250 + tier * 150, rare: true });
+  return list;
 }

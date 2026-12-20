@@ -1,7 +1,7 @@
-import { AREAS, type Area } from './data';
+import { AREAS, SPECIES_BY_ID, type Area, floorLevels } from './data';
 import { getSprite } from '../engine/Sprite';
 import { speciesOf } from './Monster';
-import type { GameState, Loot } from './State';
+import type { Folk, GameState, Loot } from './State';
 import { rollLoot } from './items';
 import type { Facing } from '../engine/Color';
 
@@ -17,7 +17,7 @@ export const VIEW_H = 11;
 type Tile = '.' | ',' | '=' | '*' | 'T' | '~' | 'E' | '>' | '<';
 const SOLID = new Set<Tile>(['T', '~']);
 
-export type ObjKind = 'gate' | 'healer' | 'ranch' | 'breeder' | 'boss' | 'sign' | 'shop' | 'portal' | 'spring' | 'item';
+export type ObjKind = 'gate' | 'healer' | 'ranch' | 'breeder' | 'boss' | 'sign' | 'shop' | 'portal' | 'spring' | 'item' | 'nurse' | 'peddler' | 'tamer';
 export interface FieldObj {
   kind: ObjKind;
   x: number;
@@ -29,6 +29,7 @@ export interface FieldObj {
   area?: string;
   label?: string;
   loot?: Loot;
+  folk?: Folk;
 }
 
 export interface FieldMap {
@@ -268,26 +269,71 @@ function bossPlan(area: Area): Plan {
 const SPRING = { x: 6, y: 4 };
 const THRONE = { x: 17, y: 6 };
 
-// What lies about on every floor for one outing: a few things a floor, most of them in the dead ends.
+// What lies about and who is met on every floor for one outing: four things or more a floor, at least three of them
+// items, most in the dead ends; and one or two people, each kind met at least once on the way down.
 export function scatterLoot(area: Area): NonNullable<GameState['loot']> {
   const tier = AREAS.indexOf(area);
   const floors: Record<number, Loot[]> = {};
-  for (let f = 1; f < area.floors; f++) {
+  const folk: Record<number, Folk[]> = {};
+  const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+  const pick = <T>(list: T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
+  const kinds = (['nurse', 'peddler', 'tamer'] as const).map((k) => [Math.random(), k] as const).sort((a, b) => a[0] - b[0]).map(([, k]) => k);
+  for (let f = 1; f <= area.floors; f++) {
+    const last = f === area.floors;
     const p = plan(area, f);
-    const open = reachable(p);
-    const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-    const spots = open.filter((s) => !'<>E'.includes(p.tiles[s.y][s.x]) && far(s, p.start) > 5 && far(s, p.end) > 1);
+    const spots = reachable(p).filter((s) => !'<>E='.includes(p.tiles[s.y][s.x]) && far(s, p.start) > 4 && far(s, p.end) > 3 && (!last || (far(s, THRONE) > 3 && far(s, SPRING) > 1)));
+    // People stand where there is room to pass on every side.
+    const people: Folk[] = [];
+    const roomy = spots.filter((s) => [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => { const t = p.tiles[s.y + dy]?.[s.x + dx]; return t && !SOLID.has(t); })));
+    const who: Folk['kind'][] = last ? ['peddler'] : [kinds[(f - 1) % 3]];
+    if (!last && Math.random() < 0.45) who.push(pick((['nurse', 'peddler', 'tamer'] as const).filter((k) => k !== who[0]))!);
+    for (const kind of who) {
+      const s = pick(roomy.filter((x) => !people.some((o) => far(o, x) < 5)));
+      if (!s) continue;
+      const one: Folk = { kind, x: s.x, y: s.y, look: Math.floor(Math.random() * 1000) };
+      if (kind === 'tamer') one.team = tamerTeam(area, f);
+      people.push(one);
+    }
     const list: Loot[] = [];
-    const n = 3 + Math.floor(Math.random() * 3);
+    const n = last ? 2 : 4 + Math.floor(Math.random() * 3);
+    const free = spots.filter((s) => !people.some((o) => o.x === s.x && o.y === s.y));
     for (let i = 0; i < n; i++) {
       const nook = i < p.nooks.length && Math.random() < 0.8 ? p.nooks[i] : null;
-      const from = (nook ? spots.filter((s) => far(s, nook) <= 3) : spots).filter((s) => !list.some((l) => far(l, s) < 2));
-      const s = from[Math.floor(Math.random() * from.length)];
-      if (s) list.push({ x: s.x, y: s.y, ...rollLoot(tier) });
+      const apart = free.filter((s) => !list.some((l) => far(l, s) < 2));
+      const s = pick(nook ? apart.filter((x) => far(x, nook) <= 3) : apart) ?? pick(apart);
+      if (s) list.push({ x: s.x, y: s.y, ...rollLoot(tier, i >= 3) });
     }
     floors[f] = list;
+    folk[f] = people;
   }
-  return { area: area.id, floors };
+  return { area: area.id, floors, folk };
+}
+
+// A tamer's three: the area's own monsters, the better ones likelier, raised rather than wild.
+function tamerTeam(area: Area, floor: number): NonNullable<Folk['team']> {
+  const [, hi] = floorLevels(area, floor);
+  // (a wild one is at -18; farther on, tamers have bred theirs for generations, as the player will have)
+  const tier = AREAS.indexOf(area);
+  const plus = tier < 3 ? -4 : (tier - 2) * 5;
+  const pool = area.encounters.map(([id, w]) => [id, w * SPECIES_BY_ID[id].rank] as const);
+  const total = pool.reduce((n, [, w]) => n + w, 0);
+  return [0, 1, 2].map((i) => {
+    let x = Math.random() * total;
+    const id = (pool.find(([, w]) => (x -= w) <= 0) ?? pool[0])[0];
+    return [id, hi + (i === 0 ? 1 : 0), plus];
+  });
+}
+
+const LOOKS = [['adventurer', '#3a8a6a', 'カイ'], ['rival', '#a04a4a', 'ミオ'], ['adventurer', '#8a5ab0', 'ゲン'], ['rival', '#4a70b0', 'ナギ'], ['adventurer', '#b08030', 'トウカ'], ['rival', '#5a8a40', 'ソラ']] as const;
+export function tamerName(f: Folk): string {
+  return `まもの使い${LOOKS[f.look % LOOKS.length][2]}`;
+}
+function folkObj(f: Folk): FieldObj {
+  const at = { kind: f.kind, x: f.x, y: f.y, folk: f };
+  if (f.kind === 'nurse') return { ...at, model: 'priest', color: '#90c8d8', label: '旅の神官' };
+  if (f.kind === 'peddler') return { ...at, model: 'gambler', color: '#4a8a5a', label: '行商人' };
+  const [model, color] = LOOKS[f.look % LOOKS.length];
+  return { ...at, model, color, label: tamerName(f) };
 }
 
 // Every tile that can be walked to from the way in.
@@ -318,6 +364,7 @@ export function areaMap(area: Area, st: Pick<GameState, 'cleared' | 'loot'>, flo
     } else openWayHome(p.tiles);
   }
   if (st.loot?.area === area.id) for (const l of st.loot.floors[floor] ?? []) objs.push({ kind: 'item', x: l.x, y: l.y, loot: l });
+  if (st.loot?.area === area.id) for (const f of st.loot.folk?.[floor] ?? []) objs.push(folkObj(f));
   return { id: area.id, w: p.w, h: p.h, tiles: p.tiles, objs, area, floor, start: p.start, end: p.end };
 }
 

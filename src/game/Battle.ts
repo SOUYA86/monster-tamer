@@ -75,7 +75,8 @@ export class Battle {
   lure = 1; // scouting goes this many times better (まねきのおかし)
   turn = 0;
 
-  constructor(party: MonsterData[], foes: MonsterData[], boss = false) {
+  // (`spar`: a friendly bout with another tamer)
+  constructor(party: MonsterData[], foes: MonsterData[], boss = false, readonly spar = false) {
     this.allies = party.map((d, i) => this.battler('ally', i, d));
     this.enemies = foes.map((d, i) => this.battler('enemy', i, d));
     this.boss = boss;
@@ -175,6 +176,10 @@ export class Battle {
     if (opening === 'run') {
       const myAgi = Math.max(...this.alive('ally').map((b) => b.stats.agi));
       const theirAgi = Math.max(...this.alive('enemy').map((b) => b.stats.agi));
+      if (this.spar) {
+        steps.push({ text: ['「まいりました」と つたえた。'], fx: 'run' });
+        return { steps, outcome: 'run' };
+      }
       if (!this.boss && Math.random() < 0.45 + (myAgi - theirAgi) / 60) {
         steps.push({ text: ['うまく にげきれた！'], fx: 'run' });
         return { steps, outcome: 'run' };
@@ -764,8 +769,8 @@ export class Battle {
   // and the more the target is worn down, the likelier it is to join.
   scout(): TurnResult {
     const steps: Step[] = [];
-    if (this.boss) {
-      steps.push({ text: ['ぬしは 仲間に ならない！'], fx: 'none' });
+    if (this.boss || this.spar) {
+      steps.push({ text: [this.boss ? 'ぬしは 仲間に ならない！' : 'ほかの人の まものは さそえない！'], fx: 'none' });
       return { steps, outcome: 'none' };
     }
     const target = this.alive('enemy').reduce((best, e) => (speciesOf(e.data).rank > speciesOf(best.data).rank ? e : best));
@@ -802,7 +807,7 @@ export class Battle {
       const r = speciesOf(e.data).rank;
       // (what a level asks for climbs faster than this would: the deeper lands' monsters give more besides)
       const deep = 1 + Math.min(DEEP_EXP, Math.max(0, e.data.level - 3) / 8);
-      exp += Math.floor((6 + e.data.level * 5) * (0.6 + r * 0.4) * (this.boss ? 2 : deep));
+      exp += Math.floor((6 + e.data.level * 5) * (0.6 + r * 0.4) * (this.boss ? 2 : this.spar ? deep * 1.5 : deep));
       gold += Math.floor((3 + e.data.level * 2) * (0.5 + r * 0.5));
     }
     const any = (id: string) => this.allies.some((b) => b.traits.has(id));
