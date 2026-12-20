@@ -13,7 +13,7 @@ import {
 import { BattleScene, wait } from './game/BattleScene';
 import { block, confirm, hideMessage, menu, panel, say, uiBusy, uiKey, type MenuItem } from './game/Ui';
 import { isMuted, music, setMuted, sfx, sound, unlockAudio } from './game/Sfx';
-import { getSprite, tickWarm, warm } from './engine/Sprite';
+import { getSprite, tickWarm, warm, warmLeft } from './engine/Sprite';
 
 // The game: title, field, town services and battles, wired together.
 
@@ -44,8 +44,8 @@ new ResizeObserver(fitCanvas).observe(screenEl);
 window.addEventListener('resize', fitCanvas);
 fitCanvas();
 
-type Scene = 'title' | 'field' | 'battle';
-let scene: Scene = 'title';
+type Scene = 'boot' | 'title' | 'field' | 'battle';
+let scene: Scene = 'boot';
 let st: GameState;
 let map: FieldMap;
 let player: Walker;
@@ -1153,6 +1153,8 @@ function drawField(time: number): void {
   ctx.fillText(hud, hudX + 8, 28);
 }
 
+const TITLE_CAST = [['blob', '#4f9be8'], ['goblin', '#6aa050'], ['ghost', '#c8d0e8'], ['mushroom', '#d06048'], ['bat', '#6e5a9a'], ['golem', '#8a8070']] as const;
+
 function drawTitle(time: number): void {
   const W = canvas.width;
   const H = canvas.height;
@@ -1167,8 +1169,7 @@ function drawTitle(time: number): void {
     ctx.fillStyle = `rgba(255,255,255,${0.3 + 0.5 * Math.abs(Math.sin(time / 700 + i))})`;
     ctx.fillRect((i * 173) % W, (i * 71) % 260, 2, 2);
   }
-  const cast = [['blob', '#4f9be8'], ['goblin', '#6aa050'], ['ghost', '#c8d0e8'], ['mushroom', '#d06048'], ['bat', '#6e5a9a'], ['golem', '#8a8070']] as const;
-  cast.forEach(([m, c], i) => {
+  TITLE_CAST.forEach(([m, c], i) => {
     const spr = getSprite(m, c, { dx: i < 3 ? 1 : -1, dy: 1 }, { kind: 'idle', time: time + i * 200 });
     if (!spr) return;
     const x = W / 2 - 280 + i * 110;
@@ -1210,8 +1211,34 @@ function frame(time: number): void {
   tickWarm(4);
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
-void title();
+
+// Behind the loading screen (index.html): draw the title's monsters, so the title moves smoothly from its first frame.
+// What the field needs first is drawn little by little while the title shows.
+async function boot(): Promise<void> {
+  const screen = (window as unknown as { __boot?: { to(p: number): void; done(): Promise<void> } }).__boot;
+  TITLE_CAST.forEach(([m, c], i) => warm(m, c, { dx: i < 3 ? 1 : -1, dy: 1 }));
+  const total = warmLeft();
+  while (warmLeft()) {
+    tickWarm(12);
+    screen?.to(0.7 + 0.3 * (1 - warmLeft() / total));
+    // Lets the bar be painted. (Not a timer: in a tab at the back those come only once a second.)
+    await new Promise<void>((r) => {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => { ch.port1.close(); r(); };
+      ch.port2.postMessage(0);
+    });
+  }
+  await screen?.done();
+  for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) warm(PLAYER_MODEL, PLAYER_COLOR, { dx, dy });
+  const lead = hasSave() ? load()?.party[0] : undefined;
+  if (lead) {
+    const sp = speciesOf(lead);
+    for (const dy of [1, -1]) warm(sp.model, sp.color, { dx: 0, dy }, sp.tints, sp.variant);
+  }
+  requestAnimationFrame(frame);
+  void title();
+}
+void boot();
 
 // For checking the game from the console.
 (window as unknown as { __dbg: () => unknown }).__dbg = () => ({ scene, busy, ui: uiBusy(), held: [...held], player, place: st?.place, floor: st?.floor, objs: map?.objs, tiles: map?.tiles.map((r) => r.join('')), start: map?.start, end: map?.end });

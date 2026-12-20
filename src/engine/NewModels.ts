@@ -14,9 +14,7 @@ const windUp = (t: number): number => hump(t, 0, 0.2, 0.32);
 const strike = (t: number): number => hump(t, 0.2, 0.3, 0.85);
 
 function model(build: (m: Voxels) => void): Voxels {
-  const m = new Voxels();
-  build(m);
-  return m;
+  return new Voxels(build);
 }
 
 function eyes(m: Voxels, z: number, spread: number, white = 'w', pupil = 'k'): void {
