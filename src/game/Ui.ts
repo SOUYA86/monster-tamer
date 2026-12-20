@@ -142,6 +142,7 @@ export function menu<T>(items: MenuItem<T>[], opts: MenuOpts = {}): Promise<T | 
     list.appendChild(r);
     return r;
   });
+  fitHelp(win, list, help, items.map((it) => it.hint ?? ''));
   const paint = () => {
     rows.forEach((r, i) => r.classList.toggle('sel', i === index));
     help.textContent = items[index]?.hint ?? '';
@@ -181,6 +182,51 @@ export function menu<T>(items: MenuItem<T>[], opts: MenuOpts = {}): Promise<T | 
     handlers.push(handler);
     win.addEventListener('contextmenu', (e) => { e.preventDefault(); handler('back'); });
   });
+}
+
+// The help line is made as wide and as tall as the longest of the hints needs, so the window keeps one size
+// as the cursor moves. (Measured on a hidden copy, so the window itself is laid out only once.)
+function fitHelp(win: HTMLElement, list: HTMLElement, help: HTMLElement, hints: string[]): void {
+  const texts = [...new Set(hints.filter(Boolean))];
+  if (!texts.length || !help.isConnected) return;
+  const probe = el('div', 'menu-help');
+  probe.style.cssText = 'position: absolute; visibility: hidden; left: 0; top: 0; width: max-content;';
+  win.appendChild(probe);
+  let wide = 0;
+  for (const t of texts) {
+    probe.textContent = t;
+    wide = Math.max(wide, probe.getBoundingClientRect().width);
+  }
+  // As wide as the longest hint (up to its limit), or the list if that is wider.
+  const width = Math.max(wide, Math.min(list.getBoundingClientRect().width, parseFloat(getComputedStyle(probe).maxWidth) || Infinity));
+  probe.style.width = `${width}px`;
+  let tall = 0;
+  for (const t of texts) {
+    probe.textContent = t;
+    tall = Math.max(tall, probe.getBoundingClientRect().height);
+  }
+  probe.remove();
+  const em = parseFloat(getComputedStyle(help).fontSize) || 16;
+  help.style.width = `${width / em}em`;
+  help.style.minHeight = `${tall / em}em`;
+  help.style.flex = 'none';
+}
+
+// A panel whose contents change with the cursor: made as tall as the tallest of them, so it keeps one size.
+export function fitPanel(p: HTMLElement, htmls: string[], extra?: () => HTMLElement): void {
+  const probe = p.cloneNode(false) as HTMLElement;
+  probe.style.visibility = 'hidden';
+  probe.style.minHeight = '';
+  root().appendChild(probe);
+  let tall = 0;
+  for (const h of new Set(htmls)) {
+    probe.innerHTML = h;
+    if (extra) probe.prepend(extra());
+    tall = Math.max(tall, probe.getBoundingClientRect().height);
+  }
+  probe.remove();
+  const em = parseFloat(getComputedStyle(p).fontSize) || 16;
+  p.style.minHeight = `${tall / em}em`;
 }
 
 export async function confirm(question: string): Promise<boolean> {
