@@ -46,6 +46,7 @@ export interface Step {
   text: string[];
   actor?: Battler;
   fx?: 'blow' | 'magic' | 'heal' | 'buff' | 'status' | 'scoutShow' | 'scoutBeat' | 'scoutJoin' | 'scoutFail' | 'run' | 'item' | 'treat' | 'defend' | 'none';
+  color?: string; // of something thrown
   // A scout's three heartbeats: how many of them it got through (all three: it joins).
   beats?: number;
   revived?: Battler;
@@ -72,7 +73,7 @@ export class Battle {
   enemies: Battler[];
   readonly boss: boolean;
   scouted: MonsterData | null = null;
-  lure = 1; // scouting goes this many times better (まねきのおかし)
+  lure = 1; // scouting goes this many times better (the strongest of the treats thrown)
   turn = 0;
 
   // (`spar`: a friendly bout with another tamer)
@@ -739,8 +740,8 @@ export class Battle {
     if (e.kind === 'lure') {
       this.lure = Math.max(this.lure, e.rate);
       // Thrown to the one being scouted, or to all of them when used by itself.
-      if (target) return { text: [`テイマーは ${it.name}を なげた！`, `${this.label(target)}は おいしそうに たべている！`], fx: 'treat', hits: [{ target, amount: 0 }] };
-      return { text: [...text, 'あまい かおりが あたりに ただよう…', 'まものたちが こちらを 気にしている！'], fx: 'treat', hits: this.alive('enemy').map((t) => ({ target: t, amount: 0 })) };
+      if (target) return { text: [`テイマーは ${it.name}を なげた！`, `${this.label(target)}は おいしそうに たべている！`], fx: 'treat', color: e.color, hits: [{ target, amount: 0 }] };
+      return { text: [...text, e.rate >= 5 ? 'ふしぎな かおりが あたりに みちる…' : e.rate >= 3 ? 'おいしそうな においが あたりに ひろがる…' : 'あまい かおりが あたりに ただよう…', 'まものたちが こちらを 気にしている！'], fx: 'treat', color: e.color, hits: this.alive('enemy').map((t) => ({ target: t, amount: 0 })) };
     }
     if (!target) return { text, fx: 'item' };
     const n = this.label(target);
