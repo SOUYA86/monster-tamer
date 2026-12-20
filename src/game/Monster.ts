@@ -41,7 +41,9 @@ export function maxLevel(m: { species: string; plus: number }): number {
 }
 
 export function expToNext(level: number): number {
-  return Math.floor(6 * Math.pow(level, 1.8));
+  // (the first levels come quickly, so that breeding, at BREED_LEVEL, is soon in reach; from 15 on it is the full amount)
+  const ease = Math.min(1, 0.55 + 0.05 * Math.max(0, level - 6));
+  return Math.max(4, Math.floor(6 * Math.pow(level, 1.8) * ease));
 }
 
 export function statsOf(m: { species: string; level: number; plus: number; bonus?: Partial<Stats> }): Stats {

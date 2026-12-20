@@ -1,5 +1,5 @@
 import './style.css';
-import { AREAS, ELEMENT_NAME, FAMILY_NAME, KIT_MAX, LEARN, SKILLS, SKILL_EVOLVE, SPECIES, STAT_NAME, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, evolveAny, resistOf, type Area, type Element, type Family, type Species } from './game/data';
+import { AREAS, ELEMENT_NAME, FAMILY_NAME, KIT_MAX, LEARN, SKILLS, SKILL_EVOLVE, SPECIES, STAT_NAME, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, evolveAny, floorLevels, resistOf, type Area, type Element, type Family, type Species } from './game/data';
 import { ITEMS, ITEM_ORDER, rollDrop, shopStock } from './game/items';
 import {
   BREED_LEVEL, type MonsterData, TACTIC_NAME, breed, breedPlan, breedPlus, breedResult,
@@ -7,7 +7,7 @@ import {
 } from './game/Monster';
 import { PARTY_MAX, type GameState, addItem, addMonster, hasSave, load, newGame, save, takeItem } from './game/State';
 import {
-  type FieldMap, type FieldObj, TILE, VIEW_H, VIEW_W, type Walker, areaMap, drawFigure, drawGate, drawTall, drawTile, isSolid, objAt,
+  type FieldMap, type FieldObj, TILE, VIEW_H, VIEW_W, type Walker, areaMap, drawFigure, drawGate, drawLoot, drawSpring, drawTall, drawTile, isSolid, objAt, openWayHome, scatterLoot,
   townMap, walkerPos,
 } from './game/Field';
 import { BattleScene, wait } from './game/BattleScene';
@@ -226,6 +226,7 @@ function enterMap(m: FieldMap, x: number, y: number): void {
   follower = walker(x, Math.min(m.h - 2, y + 1));
   if (isSolid(map, follower.x, follower.y)) follower = walker(x, y);
   st.place = m.id;
+  st.floor = m.floor;
   music(m.id);
   st.x = x;
   st.y = y;
@@ -267,7 +268,8 @@ function updateField(dt: number): void {
   player.facing = { dx, dy };
   const nx = player.x + dx;
   const ny = player.y + dy;
-  if (isSolid(map, nx, ny) || objAt(map, nx, ny)) {
+  const there = objAt(map, nx, ny);
+  if (isSolid(map, nx, ny) || (there && there.kind !== 'item')) {
     return;
   }
   follower.fromX = follower.x;
@@ -293,14 +295,44 @@ async function arrive(): Promise<void> {
     await travel('town');
     return;
   }
-  if (map.area) {
+  if (tile === '>' || tile === '<') {
+    await travel(map.id, map.floor + (tile === '>' ? 1 : -1), tile === '<');
+    return;
+  }
+  const o = objAt(map, player.x, player.y);
+  if (o?.kind === 'item') {
+    await pickUp(o);
+    return;
+  }
+  if (map.area && map.floor < map.area.floors) {
     stepsSinceFight++;
-    const rate = tile === ',' ? 0.11 : tile === '=' ? 0.012 : 0.03;
-    if (stepsSinceFight > 3 && Math.random() < rate) await wildBattle(map.area);
+    const rate = tile === ',' ? 0.1 : 0.045;
+    if (stepsSinceFight > 5 && Math.random() < rate) await wildBattle(map.area);
   }
 }
 
-async function travel(place: string): Promise<void> {
+async function pickUp(o: FieldObj): Promise<void> {
+  const was = busy;
+  busy = true;
+  const l = o.loot!;
+  map.objs = map.objs.filter((x) => x !== o);
+  const left = st.loot?.floors[map.floor];
+  if (left) st.loot!.floors[map.floor] = left.filter((x) => x.x !== l.x || x.y !== l.y);
+  if (l.gold) st.gold += l.gold;
+  if (l.item) addItem(st, l.item);
+  save(st);
+  sfx.sparkle();
+  await say(l.item ? [`${ITEMS[l.item].name}を ひろった！`, `（${ITEMS[l.item].desc}）`] : `${l.gold}ゴールドを ひろった！`);
+  hideMessage();
+  busy = was;
+}
+
+function floorName(area: Area, floor: number): string {
+  return floor >= area.floors ? '最深部' : `第${floor}層`;
+}
+
+// To town, or a floor of an area (`back`: coming back from the one after it).
+async function travel(place: string, floor = 1, back = false): Promise<void> {
   busy = true;
   sfx.warp();
   await fadeTo(1);
@@ -311,12 +343,16 @@ async function travel(place: string): Promise<void> {
     save(st);
   } else {
     const area = areaById(place)!;
-    const m = areaMap(area, st);
-    enterMap(m, m.start.x, m.start.y);
+    if (!map?.area) st.loot = scatterLoot(area); // (setting out anew)
+    const m = areaMap(area, st, floor);
+    const at = back ? m.end : m.start;
+    enterMap(m, at.x, at.y);
+    if (floor >= area.floors && !st.springs?.includes(area.id)) st.springs = [...(st.springs ?? []), area.id];
+    save(st);
   }
   await fadeTo(0);
   busy = false;
-  if (map.area) void say(`― ${map.area.name} ―`, { auto: 1200 });
+  if (map.area) void say(`― ${map.area.name} ${floorName(map.area, map.floor)} ―`, { auto: 1200 });
 }
 
 async function fadeTo(target: number): Promise<void> {
@@ -347,6 +383,8 @@ async function interact(): Promise<void> {
     else if (o.kind === 'boss') await bossBattle(o);
     else if (o.kind === 'shop') await shop();
     else if (o.kind === 'portal') await portal();
+    else if (o.kind === 'item') await pickUp(o);
+    else if (o.kind === 'spring') await spring();
   } finally {
     hideMessage();
     busy = false;
@@ -359,10 +397,30 @@ async function useGate(o: FieldObj): Promise<void> {
     await say([`「${area.name}」への 門は ふうじられている。`, `${AREAS[AREAS.indexOf(area) - 1].name}の ぬしを たおせば ひらくようだ。`]);
     return;
   }
-  if (await confirm(`「${area.name}」(Lv${area.levels[0]}〜${area.levels[1]}) へ 旅立ちますか？`)) {
+  if (st.springs?.includes(area.id)) {
+    const floor = await pickEntrance(area);
+    if (!floor) return;
+    busy = false;
+    await travel(area.id, floor);
+  } else if (await confirm(`「${area.name}」(Lv${area.levels[0]}〜${area.levels[1]}・ぜんぶで ${area.floors}層) へ 旅立ちますか？`)) {
     busy = false;
     await travel(area.id);
   }
+}
+
+// Once its spring has been reached, an area can be entered there too.
+function pickEntrance(area: Area): Promise<number | null> {
+  return menu([
+    { label: '入口から', value: 1, sub: `Lv${area.levels[0]}〜` },
+    { label: 'いやしの泉から', value: area.floors, sub: st.cleared.includes(area.id) ? '' : 'ぬしの前' },
+  ], { title: `${area.name}へ 旅立つ` });
+}
+
+async function spring(): Promise<void> {
+  for (const m of st.party) healFull(m);
+  sfx.heal();
+  save(st);
+  await say(['いやしの泉の 水を のんだ。', 'なかまたちは すっかり 元気になった！']);
 }
 
 // The 旅の扉: a door to the far lands, each opened by the boss of the one before.
@@ -380,8 +438,10 @@ async function portal(): Promise<void> {
     hint: gateOpen(a.id) ? `Lv${a.levels[0]}〜${a.levels[1]}  ${a.encounters.length}しゅるいの まものが すむ` : 'まだ ひらいていない',
   })), { title: '旅の扉 ― どこへ？' });
   if (!dest) return;
+  const floor = st.springs?.includes(dest.id) ? await pickEntrance(dest) : 1;
+  if (!floor) return;
   busy = false;
-  await travel(dest.id);
+  await travel(dest.id, floor);
 }
 
 // --- town services ------------------------------------------------------------------------
@@ -765,7 +825,8 @@ async function wildBattle(area: Area): Promise<void> {
   const foes: MonsterData[] = [];
   for (let i = 0; i < n; i++) {
     const id = pickWeighted(area.encounters);
-    const lv = area.levels[0] + Math.floor(Math.random() * (area.levels[1] - area.levels[0] + 1));
+    const [lo, hi] = floorLevels(area, map.floor);
+    const lv = lo + Math.floor(Math.random() * (hi - lo + 1));
     foes.push(createMonster(id, lv, area.wildPlus ?? WILD_PLUS));
   }
   const names = [...new Set(foes.map((f) => f.name))];
@@ -796,7 +857,7 @@ async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intr
   scene = 'battle';
   const outcome = await battle.run(intro);
   if (outcome === 'win') {
-    await battle.rewards((g) => (st.gold += g), settlePending);
+    await battle.rewards((g) => (st.gold += g), settlePending, st.ranch);
     const drops: string[] = [];
     for (const f of foes) {
       const d = rollDrop(speciesOf(f).rank, boss && f === foes[0], battle.dropRate);
@@ -810,6 +871,7 @@ async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intr
       st.cleared.push(area.id);
       sfx.bossDown();
       map.objs = map.objs.filter((o) => o.kind !== 'boss');
+      openWayHome(map.tiles);
       const next = AREAS[AREAS.indexOf(area) + 1];
       await say([`${area.boss.name}を うちたおした！`, next ? (next.gate ? `町の「${next.name}」への 門が ひらいた！` : `町の 旅の扉から「${next.name}」へ 行けるように なった！`) : 'すべての ぬしを たおした！ おめでとう！']);
     }
@@ -861,8 +923,11 @@ async function title(): Promise<void> {
     const loaded = load();
     if (loaded) {
       st = loaded;
-      const m = st.place === 'town' ? townMap(st) : areaMap(areaById(st.place)!, st);
-      enterMap(m, st.x, st.y);
+      const area = areaById(st.place);
+      const m = area ? areaMap(area, st, st.floor || 1) : townMap(st);
+      // (a save from before the areas had floors starts at the way in)
+      const fits = (!area || st.floor) && !isSolid(m, st.x, st.y) && !objAt(m, st.x, st.y);
+      enterMap(m, fits ? st.x : m.start.x, fits ? st.y : m.start.y);
       scene = 'field';
       return;
     }
@@ -885,7 +950,7 @@ async function title(): Promise<void> {
   enterMap(m, m.start.x, m.start.y);
   scene = 'field';
   save(st);
-  await say(['牧場番「おう、新しい まもの使いか！」', '「北の 門から 外へ 出られるぞ。まずは はじまりの草原へ 行ってみな。」', '（矢印キーで移動、Zで調べる、Xでメニュー）']);
+  await say(['牧場番「おう、新しい まもの使いか！」', '「北の 門から 外へ 出られるぞ。まずは はじまりの草原へ 行ってみな。」', '「どの 土地も いちばん 奥に ぬしが いる。なかまを ふやして じっくり 育てながら 進むんだぞ。」', '（矢印キーで移動、Zで調べる、Xでメニュー）']);
 }
 
 // --- drawing -----------------------------------------------------------------------------------------
@@ -926,6 +991,10 @@ function drawField(time: number): void {
     } else if (o.kind === 'portal') {
       const first = AREAS.find((a) => !a.gate)!;
       things.push({ y: o.y, draw: () => drawGate(ctx, px, py, gateOpen(first.id), time, '#a060f0') });
+    } else if (o.kind === 'item') {
+      things.push({ y: o.y - 0.1, draw: () => drawLoot(ctx, px, py, time) });
+    } else if (o.kind === 'spring') {
+      things.push({ y: o.y, draw: () => drawSpring(ctx, px, py, time) });
     } else if (o.model && o.color) {
       const scale = o.kind === 'boss' ? 1.6 : 1;
       things.push({
@@ -968,9 +1037,10 @@ function drawField(time: number): void {
   ctx.font = '16px "DotGothic16", monospace';
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  ctx.fillRect(hudX, 8, 220, 28);
+  const hud = `${map.area ? `${map.area.name} ${floorName(map.area, map.floor)}` : 'まものの町'}  ${st.gold}G`;
+  ctx.fillRect(hudX, 8, Math.max(220, ctx.measureText(hud).width + 16), 28);
   ctx.fillStyle = '#fff';
-  ctx.fillText(`${map.area?.name ?? 'まものの町'}  ${st.gold}G`, hudX + 8, 28);
+  ctx.fillText(hud, hudX + 8, 28);
 }
 
 function drawTitle(time: number): void {
@@ -1034,8 +1104,9 @@ requestAnimationFrame(frame);
 void title();
 
 // For checking the game from the console.
-(window as unknown as { __dbg: () => unknown }).__dbg = () => ({ scene, busy, ui: uiBusy(), held: [...held], player, place: st?.place });
+(window as unknown as { __dbg: () => unknown }).__dbg = () => ({ scene, busy, ui: uiBusy(), held: [...held], player, place: st?.place, floor: st?.floor, objs: map?.objs, tiles: map?.tiles.map((r) => r.join('')), start: map?.start, end: map?.end });
 (window as unknown as { __sound: unknown }).__sound = sound;
 (window as unknown as { __fight: () => unknown }).__fight = () => (!busy ? wildBattle(map?.area ?? AREAS[0]) : 'busy');
 (window as unknown as { __breed: () => unknown }).__breed = () => (st && !busy ? breeder() : 'busy');
 (window as unknown as { __give: (id: string, lv: number) => unknown }).__give = (id: string, lv: number) => st && addMonster(st, createMonster(id, lv));
+(window as unknown as { __go: (id: string, floor?: number) => unknown }).__go = (id: string, floor = 1) => (st && !busy ? travel(id, floor) : 'busy');
