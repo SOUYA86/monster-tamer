@@ -20,7 +20,7 @@ interface Floater {
 }
 // Short-lived drawings: a lightning bolt, a pillar of light, a slash, a shield ring.
 interface Effect {
-  kind: 'bolt' | 'pillar' | 'slash' | 'ring' | 'shards';
+  kind: 'bolt' | 'pillar' | 'slash' | 'ring' | 'shards' | 'toss';
   x: number;
   y: number;
   born: number;
@@ -354,6 +354,31 @@ export class BattleScene {
           ctx.lineTo(e.x - 45 + off + len, e.y - 45 - off + len);
           ctx.stroke();
         }
+      } else if (e.kind === 'toss') {
+        // A wrapped sweet, spinning in an arc from the tamer to the wild one.
+        const x = ctx.canvas.width / 2 + (e.x - ctx.canvas.width / 2) * k;
+        const y = ctx.canvas.height + (e.y - ctx.canvas.height) * k - Math.sin(k * Math.PI) * 70;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(k * Math.PI * 4);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#402030';
+        ctx.fillStyle = '#ffe9a0';
+        for (const s of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(s * 7, 0);
+          ctx.lineTo(s * 19, -9);
+          ctx.lineTo(s * 19, 9);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.fillStyle = e.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
       } else if (e.kind === 'ring') {
         ctx.globalAlpha = 1 - k;
         ctx.strokeStyle = e.color;
@@ -587,6 +612,16 @@ export class BattleScene {
       playSound({ type: 'wand', kind: 'vitality' });
     }
     if (step.fx === 'item') sfx.scout();
+    if (step.fx === 'treat') {
+      sfx.scout();
+      for (const h of step.hits ?? []) this.addEffect('toss', h.target, '#ff7aa8', 560);
+      await wait(560);
+      sfx.sparkle();
+      for (const h of step.hits ?? []) {
+        this.burst(h.target, '#ff9ac0', 16, true);
+        this.joyAt.set(h.target, now());
+      }
+    }
     if (step.revived) {
       this.gone.delete(step.revived);
       this.koAt.delete(step.revived);
@@ -742,6 +777,22 @@ export class BattleScene {
     return r;
   }
 
+  // Something from the bag to go with the scout: an item id, '' for nothing, null when backed out. Not asked with
+  // nothing to use, or while one is still working.
+  private async pickLure(target: Battler): Promise<string | null> {
+    if (!this.bag || this.battle.lure > 1) return '';
+    const ids = ITEM_ORDER.filter((id) => ITEMS[id].effect.kind === 'lure' && (this.bag!.items[id] ?? 0) > 0);
+    if (!ids.length) return '';
+    this.highlight = target;
+    const rate = (id: string) => { const e = ITEMS[id].effect; return e.kind === 'lure' ? e.rate : 1; };
+    const r = await menu([
+      { label: 'そのまま さそう', value: '', hint: this.battle.scoutMood(target) },
+      ...ids.map((id) => ({ label: ITEMS[id].name, value: id, sub: `×${this.bag!.items[id]}`, hint: `成功率${rate(id)}倍（この戦い中 ずっと）→ ${this.battle.scoutMood(target, rate(id))}` })),
+    ], { title: 'どうぐも つかう？', className: 'foes', cols: 2 });
+    this.highlight = null;
+    return r;
+  }
+
   private async pickAlly(title: string): Promise<Battler | null> {
     const friends = this.battle.alive('ally');
     const r = await menu(friends.map((b) => ({ label: b.data.name, value: b, sub: `HP${b.data.hp}` })), {
@@ -805,7 +856,11 @@ export class BattleScene {
         await say('つかえる どうぐを もっていない。');
         return null;
       }
-      const id = await menu(ids.map((i) => ({ label: ITEMS[i].name, value: i, sub: `${this.bag!.items[i]}`, hint: ITEMS[i].desc })), { title: 'どうぐ', className: 'side wide' });
+      const id = await menu(ids.map((i) => {
+        // (a lure with nobody to scout, or on top of another, would be wasted)
+        const no = ITEMS[i].effect.kind !== 'lure' ? '' : this.battle.boss || this.battle.spar ? 'ここでは スカウトできない' : this.battle.lure > 1 ? 'もう こうかが 出ている' : '';
+        return { label: ITEMS[i].name, value: i, sub: `${this.bag!.items[i]}`, disabled: !!no, hint: no || ITEMS[i].desc };
+      }), { title: 'どうぐ', className: 'side wide' });
       if (!id) return null;
       const it = ITEMS[id];
       let target: Battler | undefined;
@@ -869,9 +924,16 @@ export class BattleScene {
       if (cmd === 'scout') {
         // (with one left there is nothing to choose)
         const foes = this.battle.alive('enemy');
-        const t = foes.length === 1 ? foes[0] : await this.pickEnemy('だれを さそう？', (b) => `★${speciesOf(b.data).rank}  ${this.battle.scoutMood(b)}`);
-        if (!t) continue;
-        opening = { scout: t };
+        const title = this.battle.lure > 1 ? 'だれを さそう？（おかしの こうか中）' : 'だれを さそう？';
+        let t: Battler | null = null;
+        let item: string | null = null;
+        do {
+          t = foes.length === 1 ? foes[0] : await this.pickEnemy(title, (b) => `★${speciesOf(b.data).rank}  ${this.battle.scoutMood(b)}`);
+          if (t) item = await this.pickLure(t);
+        } while (t && item === null && foes.length > 1); // (back: choose again)
+        if (!t || item === null) continue;
+        if (item) this.bag!.take(item);
+        opening = { scout: t, gift: item || undefined };
       }
       if (cmd === 'item') {
         const o = await this.pickItem();

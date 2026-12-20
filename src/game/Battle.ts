@@ -45,7 +45,7 @@ export interface Hit {
 export interface Step {
   text: string[];
   actor?: Battler;
-  fx?: 'blow' | 'magic' | 'heal' | 'buff' | 'status' | 'scoutShow' | 'scoutBeat' | 'scoutJoin' | 'scoutFail' | 'run' | 'item' | 'defend' | 'none';
+  fx?: 'blow' | 'magic' | 'heal' | 'buff' | 'status' | 'scoutShow' | 'scoutBeat' | 'scoutJoin' | 'scoutFail' | 'run' | 'item' | 'treat' | 'defend' | 'none';
   // A scout's three heartbeats: how many of them it got through (all three: it joins).
   beats?: number;
   revived?: Battler;
@@ -55,7 +55,7 @@ export interface Step {
 }
 
 export type Outcome = 'none' | 'win' | 'lose' | 'run' | 'scouted';
-export type Opening = { scout: Battler } | 'run' | { item: string; target?: Battler };
+export type Opening = { scout: Battler; gift?: string } | 'run' | { item: string; target?: Battler };
 
 export interface TurnResult {
   steps: Step[];
@@ -192,9 +192,11 @@ export class Battle {
       if (step.fx === 'run') return { steps, outcome: 'run' };
     }
     if (typeof opening === 'object' && 'scout' in opening) {
+      // (something to win it over may go with it, in the same turn)
+      if (opening.gift) steps.push(this.useItem(opening.gift, opening.scout));
       const res = this.scout(opening.scout);
       steps.push(...res.steps);
-      if (res.outcome !== 'none') return res;
+      if (res.outcome !== 'none') return { steps, outcome: res.outcome };
     }
 
     if (this.turn === 1) {
@@ -735,8 +737,10 @@ export class Battle {
       return { text: [...text, 'けむりに まぎれて にげだした！'], fx: 'run' };
     }
     if (e.kind === 'lure') {
-      this.lure = 2.2;
-      return { text: [...text, 'あまい かおりが あたりに ただよう…', 'まものたちが こちらを 気にしている！'], fx: 'item' };
+      this.lure = Math.max(this.lure, e.rate);
+      // Thrown to the one being scouted, or to all of them when used by itself.
+      if (target) return { text: [`テイマーは ${it.name}を なげた！`, `${this.label(target)}は おいしそうに たべている！`], fx: 'treat', hits: [{ target, amount: 0 }] };
+      return { text: [...text, 'あまい かおりが あたりに ただよう…', 'まものたちが こちらを 気にしている！'], fx: 'treat', hits: this.alive('enemy').map((t) => ({ target: t, amount: 0 })) };
     }
     if (!target) return { text, fx: 'item' };
     const n = this.label(target);
@@ -772,16 +776,17 @@ export class Battle {
   // --- scouting -----------------------------------------------------------------------
   // Every ally shows its strength to the wild monster chosen; the harder they hit,
   // and the more the target is worn down, the likelier it is to join.
-  private scoutChance(target: Battler): number {
+  // (`lure`: as if an item that good were in effect)
+  private scoutChance(target: Battler, lure = 1): number {
     const power = this.alive('ally').reduce((n, b) => n + this.attackPower(b), 0);
     const rank = speciesOf(target.data).rank;
     const worn = 1 - target.data.hp / target.stats.hp;
     const charm = this.alive('ally').some((b) => b.traits.has('charisma')) ? 1.3 : 1;
-    return Math.max(0.03, Math.min(0.95, (power / (target.stats.hp * 1.4)) * (0.5 + worn) / rank * this.lure * charm));
+    return Math.max(0.03, Math.min(0.95, (power / (target.stats.hp * 1.4)) * (0.5 + worn) / rank * Math.max(this.lure, lure) * charm));
   }
   // How it takes to the party: a rough idea of the chance.
-  scoutMood(target: Battler): string {
-    const p = this.scoutChance(target);
+  scoutMood(target: Battler, lure = 1): string {
+    const p = this.scoutChance(target, lure);
     return p >= 0.6 ? 'こちらに 興味しんしんだ！' : p >= 0.3 ? 'こちらの 様子を うかがっている…' : p >= 0.12 ? 'まだ 警戒しているようだ…' : 'まるで 相手にしていない…';
   }
   scout(target: Battler): TurnResult {
