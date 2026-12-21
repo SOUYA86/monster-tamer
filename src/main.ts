@@ -50,7 +50,7 @@ let scene: Scene = 'boot';
 let st: GameState;
 let map: FieldMap;
 let player: Walker;
-let follower: Walker;
+let followers: Walker[] = []; // the party in a line behind the player, lead first
 let battle: BattleScene | null = null;
 let busy = false; // an event is playing on the field
 let fade = 0; // 0..1 black over the screen
@@ -224,18 +224,34 @@ function walker(x: number, y: number, dy = 1): Walker {
 function enterMap(m: FieldMap, x: number, y: number): void {
   map = m;
   player = walker(x, y);
-  follower = walker(x, Math.min(m.h - 2, y + 1));
-  if (isSolid(map, follower.x, follower.y)) follower = walker(x, y);
+  // Start the party in a line below the player where the ground is open; the rest wait on the last open
+  // tile and spread out as the player walks.
+  followers = [];
+  let lx = x;
+  let ly = y;
+  for (let i = 0; i < Math.max(1, st.party.length); i++) {
+    if (ly + 1 < m.h - 1 && !isSolid(m, lx, ly + 1)) ly++;
+    followers.push(walker(lx, ly));
+  }
   st.place = m.id;
   st.floor = m.floor;
   music(m.id);
   st.x = x;
   st.y = y;
   stepsSinceFight = 0;
-  const lead = st.party[0];
-  if (lead) {
-    const sp = speciesOf(lead);
+  for (const mon of st.party) {
+    const sp = speciesOf(mon);
     for (const dy of [-1, 1]) warm(sp.model, sp.color, { dx: 0, dy }, sp.tints, sp.variant);
+  }
+}
+
+// One walker per party monster (the party can grow in town), new ones waiting where the last one stands.
+function syncFollowers(): void {
+  while (followers.length < st.party.length) {
+    const last = followers[followers.length - 1] ?? player;
+    const w = walker(last.x, last.y);
+    w.facing = { ...last.facing };
+    followers.push(w);
   }
 }
 
@@ -254,7 +270,7 @@ let lastDir: keyof typeof DIRS | null = null;
 function updateField(dt: number): void {
   if (player.t < 1) {
     player.t = Math.min(1, player.t + dt / 170);
-    follower.t = Math.min(1, follower.t + dt / 170);
+    for (const f of followers) f.t = Math.min(1, f.t + dt / 170);
     if (player.t >= 1) void arrive();
     return;
   }
@@ -273,14 +289,24 @@ function updateField(dt: number): void {
   if (isSolid(map, nx, ny) || (there && there.kind !== 'item')) {
     return;
   }
-  follower.fromX = follower.x;
-  follower.fromY = follower.y;
-  if (follower.x !== player.x || follower.y !== player.y) {
-    follower.facing = { dx: Math.sign(player.x - follower.x), dy: Math.sign(player.y - follower.y) };
+  // Each one steps to where the one ahead of it stood (one still on the same tile as the one ahead waits).
+  syncFollowers();
+  let aheadX = player.x;
+  let aheadY = player.y;
+  for (const f of followers) {
+    const ox = f.x;
+    const oy = f.y;
+    f.fromX = ox;
+    f.fromY = oy;
+    if (ox !== aheadX || oy !== aheadY) {
+      f.facing = { dx: Math.sign(aheadX - ox), dy: Math.sign(aheadY - oy) };
+      f.x = aheadX;
+      f.y = aheadY;
+    }
+    f.t = 0;
+    aheadX = ox;
+    aheadY = oy;
   }
-  follower.x = player.x;
-  follower.y = player.y;
-  follower.t = 0;
   player.fromX = player.x;
   player.fromY = player.y;
   player.x = nx;
@@ -1171,12 +1197,15 @@ function drawField(time: number): void {
     }
   }
   const moving = player.t < 1;
-  const lead = st.party[0];
-  if (lead) {
-    const fp = walkerPos(follower);
-    const sp = speciesOf(lead);
-    things.push({ y: fp.y, draw: () => drawFigure(ctx, sp.model, sp.color, follower.facing, Math.round(fp.x * TILE - camX), Math.round(fp.y * TILE - camY), time + 300, moving, sp.tints, sp.variant, (fp.x + fp.y) / 2) });
-  }
+  syncFollowers();
+  st.party.forEach((mon, i) => {
+    const f = followers[i];
+    const fp = walkerPos(f);
+    const sp = speciesOf(mon);
+    // Ones further back are drawn under the ones ahead when they share a tile.
+    const fMoving = moving && (f.x !== f.fromX || f.y !== f.fromY);
+    things.push({ y: fp.y - (i + 1) * 0.001, draw: () => drawFigure(ctx, sp.model, sp.color, f.facing, Math.round(fp.x * TILE - camX), Math.round(fp.y * TILE - camY), time + 300 * (i + 1), fMoving, sp.tints, sp.variant, (fp.x + fp.y) / 2) });
+  });
   things.push({ y: pp.y + 0.01, draw: () => drawFigure(ctx, PLAYER_MODEL, PLAYER_COLOR, player.facing, Math.round(pp.x * TILE - camX), Math.round(pp.y * TILE - camY), time, moving, undefined, undefined, (pp.x + pp.y) / 2) });
   things.sort((a, b) => a.y - b.y);
   for (const t of things) t.draw();
