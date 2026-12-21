@@ -6,7 +6,7 @@ import { rollLoot } from './items';
 import type { Facing } from '../engine/Color';
 
 // The map you walk: the town (a fixed layout) and each area (made from the area's seed, so it is
-// the same every visit). Tile-based moves with a smooth slide; the party's lead monster follows.
+// the same every visit). Tile-based moves with a smooth slide; the whole party follows in a line.
 
 export const TILE = 48;
 export const VIEW_W = 15;
