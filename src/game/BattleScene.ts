@@ -1,6 +1,6 @@
 import { Battle, type Action, type Battler, type Hit, type Opening, type Outcome, type Step } from './Battle';
 import { ITEMS, ITEM_ORDER } from './items';
-import { SKILLS, type Area } from './data';
+import { SKILLS, type Area, type Family, type Species } from './data';
 import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, maxLevel, skillsOf, speciesOf } from './Monster';
 import { getSprite, warm } from '../engine/Sprite';
 import { hideMessage, menu, say, type MenuItem } from './Ui';
@@ -44,7 +44,34 @@ interface Particle {
   born: number;
   life: number;
   size: number;
+  g?: number; // gravity (default: only for particles that start moving down)
 }
+
+// How a wild monster comes on at the start of a battle, by its kind -- and by its shape where that says more.
+type Entry = 'fly' | 'sprout' | 'burrow' | 'fade' | 'splash' | 'ooze' | 'dash' | 'thread' | 'thud' | 'smoke' | 'roar';
+const ENTRY_FAMILY: Record<Family, Entry> = {
+  slime: 'ooze', beast: 'dash', flyer: 'fly', plant: 'sprout', bug: 'burrow',
+  water: 'splash', spirit: 'fade', material: 'thud', fiend: 'smoke', dragon: 'roar',
+};
+const ENTRY_MODEL: Record<string, Entry> = {
+  // things with wings (or that float) come down from the sky
+  bee: 'fly', dragonfly: 'fly', mosquito: 'fly', firefly: 'fly', cicada: 'fly', ladybug: 'fly', jewelbeetle: 'fly', hercules: 'fly', stagbeetle: 'fly',
+  wyvern: 'fly', skydragon: 'fly', ptera: 'fly', featherserpent: 'fly', stardragon: 'fly', moondragon: 'fly', kingdragon: 'fly',
+  kite: 'fly', crane: 'fly', umbrella: 'fly', cloud: 'fly', balloon: 'fly', bubble: 'fly', harpy: 'fly', gargoyle: 'fly', imp: 'fly',
+  // birds that cannot fly run in
+  ostrich: 'dash', penguin: 'dash', kiwi: 'dash', dodo: 'dash', chick: 'dash', rooster: 'dash',
+  // these hang down on a thread
+  spider: 'thread', caterpillar: 'thread', bagworm: 'thread', silkworm: 'thread', chrysalis: 'thread',
+  // these dig up out of the ground
+  mole: 'burrow', sandworm: 'burrow', earthshaper: 'burrow', mandrake: 'sprout',
+  // these come up out of water
+  kappa: 'splash', swamp: 'ooze', wave: 'splash',
+};
+const ENTRY_TIME: Record<Entry, number> = { fly: 420, sprout: 650, burrow: 620, fade: 850, splash: 620, ooze: 620, dash: 560, thread: 780, thud: 460, smoke: 700, roar: 850 };
+function entryOf(sp: Species): Entry {
+  return ENTRY_MODEL[sp.model] ?? ENTRY_FAMILY[sp.family] ?? 'fly';
+}
+const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 
 export class BattleScene {
   readonly battle: Battle;
@@ -73,6 +100,7 @@ export class BattleScene {
   private highlight: Battler | null = null;
   private status: HTMLDivElement;
   private startTime = performance.now();
+  private entered = new Set<string>(); // the one-time effects of each wild one's entrance already played
 
   constructor(party: MonsterData[], foes: MonsterData[], area: Area | null, boss: boolean, bag: Bag | null = null, spar = false) {
     this.battle = new Battle(party, foes, boss, spar);
@@ -154,7 +182,7 @@ export class BattleScene {
       const age = (time - p.born) / 1000;
       ctx.globalAlpha = 1 - (time - p.born) / p.life;
       ctx.fillStyle = p.color;
-      ctx.fillRect(p.x + p.vx * age, p.y + p.vy * age + 120 * age * age * (p.vy < 0 ? 0 : 1), p.size, p.size);
+      ctx.fillRect(p.x + p.vx * age, p.y + p.vy * age + (p.g ?? (p.vy < 0 ? 0 : 120)) * age * age, p.size, p.size);
     }
     ctx.globalAlpha = 1;
     // floating numbers: jump up and bounce once
@@ -209,12 +237,91 @@ export class BattleScene {
     let white = 0;
     let squash = 1;
     let tilt = 0;
-    // Entering: each drops in from above and lands with a little bounce.
-    const enter = (time - this.startTime - 250 - b.index * 120) / 420;
-    if (enter < 1) {
-      if (enter < 0) return;
-      dy -= (1 - enter) * (1 - enter) * 260;
-      if (enter > 0.85) squash = 1 - Math.sin(((enter - 0.85) / 0.15) * Math.PI) * 0.12;
+    let sx = 1; // widened (or narrowed)
+    let dark = 0; // drawn as a black shape (1) .. in its own colors (0)
+    let clipY: number | null = null; // nothing below this line is drawn (coming up out of the ground)
+    let thread = false;
+    // Entering: each in its own way (see ENTRY_FAMILY).
+    const entry = entryOf(sp);
+    const e = (time - this.startTime - 250 - b.index * 120) / ENTRY_TIME[entry];
+    if (e < 1) {
+      if (e < 0) return;
+      const foot = y + 6 * scale;
+      const tall = spr.height * scale;
+      this.entryFx(b, entry, e, time, x, foot, spr.width * scale, tall);
+      if (entry === 'fly') {
+        dy -= (1 - e) * (1 - e) * 260;
+        dx += Math.sin(e * Math.PI * 2) * 18 * (1 - e);
+        if (e > 0.85) squash = 1 - Math.sin(((e - 0.85) / 0.15) * Math.PI) * 0.12;
+      } else if (entry === 'sprout' || entry === 'burrow') {
+        // grows up out of the ground, then stretches like a stem
+        const r = entry === 'sprout' ? 1 - Math.pow(1 - clamp01(e / 0.8), 3) : clamp01(e / 0.75);
+        clipY = foot;
+        dy += (1 - r) * (tall + 6);
+        if (entry === 'burrow' && e < 0.8) dx += Math.sin(time / 16) * 4;
+        if (e > 0.75) {
+          const k = Math.sin(((e - 0.75) / 0.25) * Math.PI);
+          squash = 1 + k * (entry === 'sprout' ? 0.14 : 0.06);
+          sx = 1 - k * 0.07;
+        }
+      } else if (entry === 'splash') {
+        // leaps up out of the water and lands
+        clipY = foot;
+        if (e < 0.55) {
+          const t = e / 0.55;
+          dy += (1 - t) * (tall + 6) - Math.sin(t * Math.PI * 0.5) * 40;
+        } else {
+          const t = (e - 0.55) / 0.45;
+          dy -= 40 * (1 - t * t);
+          if (t > 0.7) squash = 1 - Math.sin(((t - 0.7) / 0.3) * Math.PI) * 0.14;
+        }
+      } else if (entry === 'ooze') {
+        // spreads up out of a puddle, wobbling
+        const v = 1 - Math.pow(2, -8 * e) * Math.cos(e * Math.PI * 3.5);
+        squash = Math.max(0.05, v);
+        sx = Math.max(0.75, 1 + (1 - v) * 0.9);
+        alpha = clamp01(e * 6);
+      } else if (entry === 'dash') {
+        // runs in from the nearer edge with little hops
+        const from = x < W / 2 - 1 ? -1 : x > W / 2 + 1 ? 1 : b.index % 2 ? 1 : -1;
+        const r = 1 - Math.pow(1 - clamp01(e / 0.85), 2);
+        dx += from * (1 - r) * (W / 2 + 120);
+        dy -= Math.abs(Math.sin(e * Math.PI * 4)) * 16 * (1 - r);
+        if (e > 0.85) squash = 1 - Math.sin(((e - 0.85) / 0.15) * Math.PI) * 0.1;
+      } else if (entry === 'thread') {
+        // lets itself down on a thread, swinging
+        const r = 1 - Math.pow(1 - e, 3);
+        dy -= (1 - r) * (foot + 40);
+        dx += Math.sin(e * Math.PI * 3) * 14 * (1 - e);
+        tilt = Math.sin(e * Math.PI * 3) * 0.12 * (1 - e);
+        thread = true;
+      } else if (entry === 'thud') {
+        // a heavy thing: falls faster and faster and lands with a thump
+        if (e < 0.55) {
+          const t = e / 0.55;
+          dy -= (1 - t * t) * 480;
+        } else {
+          const k = Math.sin(((e - 0.55) / 0.45) * Math.PI) * (1 - (e - 0.55) / 0.45);
+          squash = 1 - k * 0.3;
+          sx = 1 + k * 0.25;
+        }
+      } else if (entry === 'smoke') {
+        // a puff of dark smoke, and out of it a shadow that takes on its colors
+        alpha = clamp01((e - 0.2) / 0.3);
+        dark = 1 - clamp01((e - 0.45) / 0.45);
+        scale *= 0.9 + 0.1 * clamp01(e / 0.6);
+      } else if (entry === 'roar') {
+        // a shadow rears up, roars (the ground shakes) and shows its colors
+        alpha = clamp01(e / 0.25);
+        scale *= 0.7 + 0.3 * (1 - Math.pow(1 - clamp01(e / 0.5), 3));
+        dark = 1 - clamp01((e - 0.5) / 0.4);
+        if (e > 0.5 && e < 0.8) dx += Math.sin(time / 14) * 3;
+      } else if (entry === 'fade') {
+        // fades in, swaying, like heat over a road
+        alpha = Math.pow(e, 1.4);
+        sx = 1 + Math.sin(time / 55) * 0.18 * (1 - e);
+        dy -= (1 - e) * 26;
+      }
     }
     // Attacking: lunges toward you, growing a little.
     if (atkP >= 0 && atkP < 1) {
@@ -268,17 +375,31 @@ export class BattleScene {
     if (rf !== undefined && time - rf < 700 && time >= rf) dx += Math.sin((time - rf) / 45) * 14 * (1 - (time - rf) / 700);
     const jy = this.joyAt.get(b);
     if (jy !== undefined && time - jy < 1300 && time >= jy) dy -= Math.abs(Math.sin(((time - jy) / 1300) * Math.PI * 3)) * 34 * (1 - (time - jy) / 1300);
-    const w = spr.width * scale;
+    const w = spr.width * scale * sx;
     const h = spr.height * scale * squash;
     const footX = x + dx;
     const footY = y + 6 * scale + dy;
+    if (thread) {
+      ctx.strokeStyle = 'rgba(235,235,245,0.8)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(footX, footY - h * 0.9);
+      ctx.stroke();
+    }
     ctx.save();
+    if (clipY !== null) {
+      ctx.beginPath();
+      ctx.rect(0, 0, W, clipY);
+      ctx.clip();
+    }
     ctx.globalAlpha = alpha;
     ctx.imageSmoothingEnabled = false;
     ctx.translate(footX, footY);
     if (tilt) ctx.rotate(tilt);
     const filters: string[] = [];
     if (white) filters.push('brightness(0) invert(1)');
+    else if (dark > 0) filters.push(`brightness(${(1 - dark).toFixed(2)})`);
     else if (b.poison && b.data.hp > 0) filters.push('sepia(0.5) hue-rotate(50deg) saturate(1.6)');
     if (filters.length) ctx.filter = filters.join(' ');
     ctx.drawImage(spr, -w / 2, -h, w, h);
@@ -305,6 +426,65 @@ export class BattleScene {
     }
     if (b.poison && b.data.hp > 0 && Math.random() < 0.05) {
       this.particles.push({ x: x + (Math.random() - 0.5) * w * 0.5, y: footY - h * 0.5, vx: 0, vy: -40, color: '#90e040', born: time, life: 700, size: 5 });
+    }
+  }
+
+  // The dust, water, smoke and shaking that go with an entrance: some once at a set moment, some all the way through.
+  private entryFx(b: Battler, entry: Entry, e: number, time: number, x: number, foot: number, w: number, tall: number): void {
+    const once = (key: string, at: number): boolean => {
+      const id = `${b.index}:${key}`;
+      if (e < at || this.entered.has(id)) return false;
+      this.entered.add(id);
+      return true;
+    };
+    const puff = (n: number, colors: string[], o: { x?: number; y?: number; spread?: number; vx?: number; vy?: number; g?: number; size?: number; life?: number }): void => {
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        this.particles.push({
+          x: (o.x ?? x) + (Math.random() - 0.5) * (o.spread ?? w * 0.6),
+          y: (o.y ?? foot) + (Math.random() - 0.5) * 8,
+          vx: Math.cos(a) * (o.vx ?? 60) * Math.random(),
+          vy: (o.vy ?? -60) * (0.5 + Math.random()),
+          color: colors[i % colors.length],
+          born: time + Math.random() * 80,
+          life: (o.life ?? 600) * (0.7 + Math.random() * 0.5),
+          size: (o.size ?? 5) * (0.6 + Math.random() * 0.8),
+          g: o.g,
+        });
+      }
+    };
+    const dirt = ['#8a6a40', '#a8845a', '#6a5030'];
+    if (entry === 'sprout') {
+      if (once('dirt', 0)) puff(14, [...dirt, '#70c050'], { vy: -170, vx: 90, g: 420 });
+      if (e < 0.8 && Math.random() < 0.3) puff(1, ['#70c050', '#a0e070'], { vy: -90, vx: 40, g: 200, life: 500 });
+    } else if (entry === 'burrow') {
+      if (once('dirt', 0)) puff(18, dirt, { vy: -200, vx: 120, g: 480, size: 6 });
+      if (e < 0.75 && Math.random() < 0.5) puff(2, dirt, { vy: -140, vx: 90, g: 420 });
+    } else if (entry === 'splash') {
+      if (once('in', 0)) puff(22, ['#a0d8ff', '#e0f4ff', '#5aa8e8'], { vy: -260, vx: 110, g: 560 });
+      if (once('land', 0.92)) puff(10, ['#a0d8ff', '#e0f4ff'], { vy: -120, vx: 120, g: 400, spread: w });
+    } else if (entry === 'ooze') {
+      const col = speciesOf(b.data).color;
+      if (once('drops', 0.1)) puff(10, [col, '#ffffff'], { vy: -150, vx: 80, g: 450, size: 4 });
+    } else if (entry === 'dash') {
+      if (e < 0.85 && Math.random() < 0.45) puff(1, ['#c8b898', '#a89878'], { x: x, spread: 20, vy: -30, vx: 30, size: 6, life: 450 });
+      if (once('stop', 0.85)) puff(8, ['#c8b898', '#a89878'], { vy: -40, vx: 120, size: 6, life: 450 });
+    } else if (entry === 'thud') {
+      if (once('land', 0.55)) {
+        this.shakeAt = time;
+        this.shakeMag = 12;
+        puff(20, ['#b0a490', '#d8ccb8', '#8a8070'], { vy: -70, vx: 200, spread: w, size: 7, life: 650 });
+      }
+    } else if (entry === 'smoke') {
+      if (once('puff', 0)) puff(34, ['#3a2a4a', '#5a3a6a', '#2a2030', '#7a5a8a'], { y: foot - tall * 0.45, spread: w * 0.8, vy: -30, vx: 110, size: 12, life: 900, g: 0 });
+    } else if (entry === 'roar') {
+      if (once('roar', 0.5)) {
+        this.shakeAt = time;
+        this.shakeMag = 16;
+        puff(18, ['#ff9040', '#ffd060', '#c04020'], { y: foot - tall * 0.4, spread: w * 0.7, vy: -80, vx: 180, size: 6, life: 700, g: 0 });
+      }
+    } else if (entry === 'fade') {
+      if (e < 0.9 && Math.random() < 0.35) puff(1, ['#e0e8ff', '#b0c0f0'], { y: foot - tall * (0.2 + Math.random() * 0.6), spread: w * 0.8, vy: -40, vx: 10, size: 5, life: 700, g: 0 });
     }
   }
 
