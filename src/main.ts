@@ -1296,6 +1296,7 @@ void boot();
 (window as unknown as { __dbg: () => unknown }).__dbg = () => ({ scene, busy, ui: uiBusy(), held: [...held], player, place: st?.place, floor: st?.floor, objs: map?.objs, tiles: map?.tiles.map((r) => r.join('')), start: map?.start, end: map?.end });
 (window as unknown as { __sound: unknown }).__sound = sound;
 (window as unknown as { __fight: () => unknown }).__fight = () => (!busy ? wildBattle(map?.area ?? AREAS[0]) : 'busy');
+(window as unknown as { __vs: (ids: string[]) => unknown }).__vs = (ids: string[]) => (!busy ? fight(ids.map((id) => createMonster(id, 5)), map?.area ?? AREAS[0], false, 'テスト') : 'busy');
 (window as unknown as { __breed: () => unknown }).__breed = () => (st && !busy ? breeder() : 'busy');
 (window as unknown as { __give: (id: string, lv: number) => unknown }).__give = (id: string, lv: number) => st && addMonster(st, createMonster(id, lv));
 (window as unknown as { __go: (id: string, floor?: number) => unknown }).__go = (id: string, floor = 1) => (st && !busy ? travel(id, floor) : 'busy');
