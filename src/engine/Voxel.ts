@@ -78,6 +78,8 @@ export class Voxels {
   // and with attack progress in [0, 1] for the attack motion.
   idle: (t: number) => Pose = () => ({});
   attack: (t: number) => Pose = () => ({});
+  // Walking along the map, with a phase in [0, 1) for one stride (two steps); null: see Sprite.walkPose.
+  walk: ((t: number) => Pose) | null = null;
   // While true, every shape is also drawn mirrored left/right, so one
   // description makes a symmetric pair (ears, horns, eyes...).
   private mirroring = false;

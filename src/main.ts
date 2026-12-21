@@ -7,7 +7,7 @@ import {
 } from './game/Monster';
 import { PARTY_MAX, type GameState, addItem, addMonster, hasSave, load, newGame, save, takeItem } from './game/State';
 import {
-  type FieldMap, type FieldObj, TILE, VIEW_H, VIEW_W, type Walker, areaMap, drawFigure, drawGate, drawLoot, drawSpring, drawTall, drawTile, isSolid, objAt, openWayHome, scatterLoot, tamerName,
+  type FieldMap, type FieldObj, TILE, VIEW_H, VIEW_W, type Walker, areaMap, drawAmbient, drawFigure, drawGate, drawGround, drawLoot, drawSpring, drawTall, drawTile, isSolid, objAt, openWayHome, scatterLoot, tamerName,
   townMap, walkerPos,
 } from './game/Field';
 import { Battle, type Battler } from './game/Battle';
@@ -1126,8 +1126,7 @@ function drawField(time: number): void {
   // (a map narrower than the picture sits in its middle, with woods around)
   camX = map.w * TILE < W ? (map.w * TILE - W) / 2 : Math.max(0, Math.min(map.w * TILE - W, camX));
   camY = Math.max(0, Math.min(map.h * TILE - H, camY));
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, W, H);
+  drawGround(ctx, map, camX, camY, W, H);
   const x0 = Math.floor(camX / TILE);
   const y0 = Math.floor(camY / TILE);
   const cols = Math.ceil(W / TILE);
@@ -1176,11 +1175,12 @@ function drawField(time: number): void {
   if (lead) {
     const fp = walkerPos(follower);
     const sp = speciesOf(lead);
-    things.push({ y: fp.y, draw: () => drawFigure(ctx, sp.model, sp.color, follower.facing, Math.round(fp.x * TILE - camX), Math.round(fp.y * TILE - camY), time + 300, moving, sp.tints, sp.variant) });
+    things.push({ y: fp.y, draw: () => drawFigure(ctx, sp.model, sp.color, follower.facing, Math.round(fp.x * TILE - camX), Math.round(fp.y * TILE - camY), time + 300, moving, sp.tints, sp.variant, (fp.x + fp.y) / 2) });
   }
-  things.push({ y: pp.y + 0.01, draw: () => drawFigure(ctx, PLAYER_MODEL, PLAYER_COLOR, player.facing, Math.round(pp.x * TILE - camX), Math.round(pp.y * TILE - camY), time, moving) });
+  things.push({ y: pp.y + 0.01, draw: () => drawFigure(ctx, PLAYER_MODEL, PLAYER_COLOR, player.facing, Math.round(pp.x * TILE - camX), Math.round(pp.y * TILE - camY), time, moving, undefined, undefined, (pp.x + pp.y) / 2) });
   things.sort((a, b) => a.y - b.y);
   for (const t of things) t.draw();
+  drawAmbient(ctx, map, camX, camY, W, H, time);
 
   // Labels over the town's people and gates when next to them.
   const near = facingObj();

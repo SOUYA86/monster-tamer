@@ -1,5 +1,5 @@
 import { AREAS, SPECIES_BY_ID, type Area, floorLevels } from './data';
-import { getSprite } from '../engine/Sprite';
+import { getSprite, hasLegs } from '../engine/Sprite';
 import { speciesOf } from './Monster';
 import type { Folk, GameState, Loot } from './State';
 import { rollLoot } from './items';
@@ -375,77 +375,380 @@ export function openWayHome(tiles: Tile[][]): void {
 
 // --- drawing --------------------------------------------------------------------------
 
-function shade(hex: string, k: number): string {
+// The ground of a map is painted once into a picture of the whole map (soft patches of color, paths and shores with
+// rounded edges, flowers, pebbles, the shadows of trees) and kept; what moves -- tall grass in the wind, ripples,
+// the stairs' glow -- is drawn over it each frame.
+
+type Rgb = [number, number, number];
+const rgbOf = (hex: string): Rgb => {
   const n = parseInt(hex.slice(1), 16);
-  const f = (v: number) => Math.max(0, Math.min(255, Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k)));
-  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+  return [n >> 16, (n >> 8) & 255, n & 255];
+};
+const tone = (c: Rgb, k: number): Rgb => c.map((v) => Math.max(0, Math.min(255, Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k)))) as Rgb;
+const css = (c: Rgb, a = 1): string => (a >= 1 ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${a})`);
+const TOWN_GROUND = '#68a850';
+
+function seedOf(map: FieldMap): number {
+  let h = 7;
+  for (const ch of map.id + map.floor) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
+  return Math.abs(h) % 9973;
 }
 
+// What a path or a pool joins up with on each side (so the edges round off only where it meets the ground).
+const PATHLIKE = new Set<string>(['=', 'E', '>', '<']);
+function sides(map: FieldMap, x: number, y: number, like: (t: string) => boolean): { n: boolean; s: boolean; w: boolean; e: boolean } {
+  const at = (dx: number, dy: number) => {
+    const t = map.tiles[y + dy]?.[x + dx];
+    return t === undefined ? true : like(t);
+  };
+  return { n: at(0, -1), s: at(0, 1), w: at(-1, 0), e: at(1, 0) };
+}
+
+// A tile's share of a rounded shape: pulled in by `inset` on the sides that do not join, corners rounded where two
+// such sides meet.
+function blob(g: CanvasRenderingContext2D, px: number, py: number, j: { n: boolean; s: boolean; w: boolean; e: boolean }, inset: number, r: number): void {
+  const x0 = px + (j.w ? 0 : inset);
+  const y0 = py + (j.n ? 0 : inset);
+  const x1 = px + TILE - (j.e ? 0 : inset);
+  const y1 = py + TILE - (j.s ? 0 : inset);
+  const nw = !j.n && !j.w ? r : 0;
+  const ne = !j.n && !j.e ? r : 0;
+  const se = !j.s && !j.e ? r : 0;
+  const sw = !j.s && !j.w ? r : 0;
+  g.beginPath();
+  g.moveTo(x0 + nw, y0);
+  g.lineTo(x1 - ne, y0);
+  g.quadraticCurveTo(x1, y0, x1, y0 + ne);
+  g.lineTo(x1, y1 - se);
+  g.quadraticCurveTo(x1, y1, x1 - se, y1);
+  g.lineTo(x0 + sw, y1);
+  g.quadraticCurveTo(x0, y1, x0, y1 - sw);
+  g.lineTo(x0, y0 + nw);
+  g.quadraticCurveTo(x0, y0, x0 + nw, y0);
+  g.fill();
+}
+
+function pathColors(terrain: string | undefined): { fill: string; edge: string; dot: string; lite: string } {
+  if (terrain === 'snow') return { fill: '#c4d0de', edge: '#9eb0c4', dot: '#aebccc', lite: '#e4ecf6' };
+  if (terrain === 'rock') return { fill: '#8a7258', edge: '#5e4c3a', dot: '#77614a', lite: '#a08a70' };
+  if (terrain === 'marsh') return { fill: '#7a7050', edge: '#54503a', dot: '#686044', lite: '#948a66' };
+  return { fill: '#cdb27a', edge: '#9c8050', dot: '#b49a64', lite: '#e2cc98' };
+}
+
+function waterColors(terrain: string | undefined): { deep: string; mid: string; shallow: string; bank: string } {
+  if (terrain === 'marsh') return { deep: '#2a4640', mid: '#36564c', shallow: '#4e7464', bank: '#2a3a2a' };
+  if (terrain === 'snow') return { deep: '#5a9cc8', mid: '#78b4dc', shallow: '#b0dcf2', bank: '#90a4b8' };
+  return { deep: '#2a64b0', mid: '#3a7cc8', shallow: '#78b8e8', bank: '#3c5a2c' };
+}
+
+function paintGround(map: FieldMap): HTMLCanvasElement {
+  const W = map.w * TILE;
+  const H = map.h * TILE;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const g = cv.getContext('2d')!;
+  const terrain = map.area?.terrain;
+  const base = rgbOf(map.area?.ground ?? TOWN_GROUND);
+  const seed = seedOf(map);
+  // Soft patches of lighter and darker ground, in little blocks so it stays pixel-like.
+  const img = g.createImageData(W, H);
+  const d = img.data;
+  const B = 3;
+  for (let by = 0; by < H; by += B) {
+    for (let bx = 0; bx < W; bx += B) {
+      const n = noise(bx / 90, by / 90, seed) * 0.6 + noise(bx / 26, by / 26, seed + 1) * 0.4;
+      const k = (n - 0.5) * 0.24 + (hash2(bx, by, seed + 2) - 0.5) * 0.05;
+      const [r, gg, b] = tone(base, k);
+      for (let y = by; y < Math.min(H, by + B); y++) {
+        for (let x = bx; x < Math.min(W, bx + B); x++) {
+          const i = (y * W + x) * 4;
+          d[i] = r;
+          d[i + 1] = gg;
+          d[i + 2] = b;
+          d[i + 3] = 255;
+        }
+      }
+    }
+  }
+  g.putImageData(img, 0, 0);
+
+  const tiles = map.tiles;
+  const each = (fn: (t: string, x: number, y: number, px: number, py: number) => void) => {
+    for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) fn(tiles[y][x], x, y, x * TILE, y * TILE);
+  };
+  const dark = css(tone(base, -0.22));
+  const darker = css(tone(base, -0.36));
+  const lite = css(tone(base, 0.16));
+
+  // Little things on the open ground: short blades, pebbles, a fallen leaf; by the land.
+  each((t, x, y, px, py) => {
+    if (t !== '.' && t !== ',' && t !== '*') return;
+    for (let i = 0; i < 6; i++) {
+      const sx = px + 3 + hash2(x * 9 + i, y, seed + 3) * (TILE - 6);
+      const sy = py + 4 + hash2(x, y * 9 + i, seed + 4) * (TILE - 8);
+      const kind = hash2(x + i, y - i, seed + 5);
+      if (terrain === 'rock' || terrain === 'ruins') {
+        g.fillStyle = kind < 0.5 ? darker : lite;
+        g.fillRect(Math.round(sx), Math.round(sy), kind < 0.2 ? 4 : 2, 2);
+        if (kind > 0.85) {
+          g.fillStyle = dark;
+          g.fillRect(Math.round(sx) - 3, Math.round(sy) + 2, 7, 1);
+        }
+      } else if (terrain === 'snow') {
+        g.fillStyle = kind < 0.6 ? 'rgba(150,175,210,0.45)' : 'rgba(255,255,255,0.9)';
+        g.fillRect(Math.round(sx), Math.round(sy), kind < 0.6 ? 5 : 2, kind < 0.6 ? 2 : 2);
+      } else {
+        // a tuft of two or three short blades
+        g.fillStyle = kind < 0.55 ? dark : lite;
+        g.fillRect(Math.round(sx), Math.round(sy), 1, 3);
+        g.fillRect(Math.round(sx) + 2, Math.round(sy) - 1, 1, 4);
+        if (kind < 0.3) g.fillRect(Math.round(sx) + 4, Math.round(sy) + 1, 1, 2);
+      }
+    }
+    if (terrain === 'marsh' && hash2(x, y, seed + 6) < 0.12) {
+      // a puddle
+      const w = waterColors('marsh');
+      g.fillStyle = w.bank;
+      g.beginPath();
+      g.ellipse(px + 24, py + 28, 14, 7, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = w.mid;
+      g.beginPath();
+      g.ellipse(px + 24, py + 27, 12, 5.5, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = 'rgba(200,230,210,0.35)';
+      g.fillRect(px + 17, py + 25, 6, 1);
+    }
+  });
+
+  // Paths: a darker rim, then the trodden earth (or flagstones) with rounded ends.
+  const pc = pathColors(terrain);
+  const pathTiles: Array<[number, number]> = [];
+  each((t, x, y) => {
+    if (t === '=') pathTiles.push([x, y]);
+  });
+  const pathLike = (t: string) => PATHLIKE.has(t);
+  g.fillStyle = terrain === 'ruins' ? '#6e685e' : pc.edge;
+  for (const [x, y] of pathTiles) blob(g, x * TILE, y * TILE, sides(map, x, y, pathLike), 3, 12);
+  g.fillStyle = terrain === 'ruins' ? '#a39c90' : pc.fill;
+  for (const [x, y] of pathTiles) blob(g, x * TILE, y * TILE, sides(map, x, y, pathLike), 6, 11);
+  for (const [x, y] of pathTiles) {
+    const px = x * TILE;
+    const py = y * TILE;
+    if (terrain === 'ruins') {
+      // flagstones, each row set off from the last, some cracked, moss in the joints
+      g.save();
+      g.beginPath();
+      g.rect(px + 6, py + 6, TILE - 12, TILE - 12);
+      const j = sides(map, x, y, pathLike);
+      g.rect(px + (j.w ? 0 : 6), py + (j.n ? 0 : 6), TILE - (j.w ? 0 : 6) - (j.e ? 0 : 6), TILE - (j.n ? 0 : 6) - (j.s ? 0 : 6));
+      g.clip();
+      g.strokeStyle = '#7c766a';
+      g.lineWidth = 2;
+      for (let r = 0; r < 3; r++) {
+        const yy = py + r * 16;
+        g.beginPath();
+        g.moveTo(px, yy);
+        g.lineTo(px + TILE, yy);
+        g.stroke();
+        const off = (r + y) % 2 ? 0 : 12;
+        for (let c = -1; c < 3; c++) {
+          const xx = px + off + c * 24;
+          g.beginPath();
+          g.moveTo(xx, yy);
+          g.lineTo(xx, yy + 16);
+          g.stroke();
+        }
+      }
+      g.fillStyle = 'rgba(255,255,255,0.12)';
+      g.fillRect(px + 2, py + 2, TILE - 4, 3);
+      if (hash2(x, y, seed + 7) < 0.3) {
+        g.strokeStyle = '#6a645a';
+        g.lineWidth = 1;
+        g.beginPath();
+        g.moveTo(px + 10, py + 20);
+        g.lineTo(px + 18, py + 26);
+        g.lineTo(px + 16, py + 32);
+        g.stroke();
+      }
+      if (hash2(x, y, seed + 8) < 0.35) {
+        g.fillStyle = '#6a8a50';
+        g.fillRect(px + 20 + hash2(x, y, 9) * 10, py + 15, 5, 2);
+      }
+      g.restore();
+      continue;
+    }
+    for (let i = 0; i < 4; i++) {
+      const sx = px + 9 + hash2(x + i, y, seed + 10) * 28;
+      const sy = py + 9 + hash2(x, y + i, seed + 11) * 28;
+      g.fillStyle = pc.dot;
+      g.beginPath();
+      g.ellipse(sx, sy, 3, 2, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = pc.lite;
+      g.fillRect(Math.round(sx) - 2, Math.round(sy) - 2, 2, 1);
+    }
+  }
+
+  // Water: a dark bank, the water, and lighter shallows along the shore.
+  const wc = waterColors(terrain);
+  const wet: Array<[number, number]> = [];
+  each((t, x, y) => {
+    if (t === '~') wet.push([x, y]);
+  });
+  const waterLike = (t: string) => t === '~';
+  g.fillStyle = wc.bank;
+  for (const [x, y] of wet) blob(g, x * TILE, y * TILE, sides(map, x, y, waterLike), 1, 21);
+  g.fillStyle = wc.shallow;
+  for (const [x, y] of wet) blob(g, x * TILE, y * TILE, sides(map, x, y, waterLike), 4, 19);
+  g.fillStyle = wc.mid;
+  for (const [x, y] of wet) blob(g, x * TILE, y * TILE, sides(map, x, y, waterLike), 9, 15);
+  g.fillStyle = wc.deep;
+  for (const [x, y] of wet) blob(g, x * TILE, y * TILE, sides(map, x, y, waterLike), 16, 8);
+
+  // Flowers: a few small blooms with leaves (in rocky lands, glowing crystals).
+  if (terrain === 'rock') {
+    const hot = map.area?.id === 'cave' || map.area?.id === 'nest';
+    const cols = hot ? ['#ff8a40', '#ffc060'] : ['#80c8ff', '#c0a0ff'];
+    each((t, x, y, px, py) => {
+      if (t !== '*') return;
+      for (let i = 0; i < 2; i++) {
+        const fx = Math.round(px + 12 + hash2(x, y, i + 30) * 24);
+        const fy = Math.round(py + 18 + hash2(x, y, i + 40) * 20);
+        const h = 8 + Math.round(hash2(x, y, i + 50) * 6);
+        g.fillStyle = 'rgba(0,0,0,0.3)';
+        g.fillRect(fx - 4, fy, 9, 2);
+        g.fillStyle = cols[i % 2];
+        g.beginPath();
+        g.moveTo(fx - 3, fy);
+        g.lineTo(fx, fy - h);
+        g.lineTo(fx + 3, fy);
+        g.fill();
+        g.fillStyle = '#ffffff';
+        g.fillRect(fx - 1, fy - h + 3, 1, h - 4);
+      }
+    });
+  }
+  const blooms = terrain === 'snow' ? ['#ffffff', '#c8e0ff', '#ffd0e8'] : ['#f06080', '#f0e060', '#ffffff', '#a080f0', '#ff9a50'];
+  each((t, x, y, px, py) => {
+    if (t !== '*' || terrain === 'rock') return;
+    for (let i = 0; i < 3; i++) {
+      const fx = px + 9 + hash2(x, y, i + 30) * 28;
+      const fy = py + 10 + hash2(x, y, i + 40) * 26;
+      g.fillStyle = darker;
+      g.fillRect(Math.round(fx), Math.round(fy) + 2, 1, 5);
+      g.fillStyle = dark;
+      g.fillRect(Math.round(fx) - 3, Math.round(fy) + 5, 3, 2);
+      g.fillStyle = blooms[Math.floor(hash2(x, y, i + 20) * blooms.length)];
+      for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) g.fillRect(Math.round(fx) + dx - 1, Math.round(fy) + dy - 1, 3, 3);
+      g.fillStyle = '#ffe070';
+      g.fillRect(Math.round(fx) - 1, Math.round(fy) - 1, 2, 2);
+    }
+  });
+
+  // Tall grass grows from darker, thicker ground; the way home is a ring of pale stones.
+  each((t, x, y, px, py) => {
+    if (t === ',') {
+      g.fillStyle = css(tone(base, -0.16), 0.75);
+      const j = sides(map, x, y, (u) => u === ',');
+      blob(g, px, py, j, 3, 14);
+    } else if (t === 'E') {
+      g.fillStyle = '#c8b890';
+      g.beginPath();
+      g.ellipse(px + 24, py + 26, 21, 17, 0, 0, Math.PI * 2);
+      g.fill();
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        g.fillStyle = '#6a6458';
+        circle(g, px + 24 + Math.cos(a) * 20, py + 27 + Math.sin(a) * 16, 4);
+        g.fillStyle = '#d8d2c4';
+        circle(g, px + 23 + Math.cos(a) * 20, py + 25 + Math.sin(a) * 16, 3.2);
+      }
+    }
+  });
+
+  // The ground under trees and rocks lies in their shade.
+  each((t, _x, _y, px, py) => {
+    if (t !== 'T') return;
+    g.fillStyle = 'rgba(0,0,0,0.22)';
+    g.beginPath();
+    g.ellipse(px + 26, py + 42, 22, 8, 0, 0, Math.PI * 2);
+    g.fill();
+  });
+  return cv;
+}
+
+const groundCache = new WeakMap<FieldMap, { sig: string; canvas: HTMLCanvasElement }>();
+
+// The still ground of the whole view, from the map's kept picture.
+export function drawGround(ctx: CanvasRenderingContext2D, map: FieldMap, camX: number, camY: number, W: number, H: number): void {
+  const sig = map.tiles.map((r) => r.join('')).join('');
+  let c = groundCache.get(map);
+  if (!c || c.sig !== sig) {
+    c = { sig, canvas: paintGround(map) };
+    groundCache.set(map, c);
+  }
+  ctx.fillStyle = css(tone(rgbOf(map.area?.ground ?? TOWN_GROUND), -0.3));
+  ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(c.canvas, Math.round(-camX), Math.round(-camY));
+}
+
+// What moves on a tile: tall grass in the wind, ripples and glints on water, the stairs, the way home.
 export function drawTile(ctx: CanvasRenderingContext2D, map: FieldMap, tx: number, ty: number, px: number, py: number, time: number): void {
   const t = map.tiles[ty]?.[tx] ?? 'T';
-  const ground = map.area?.ground ?? '#68a850';
   const terrain = map.area?.terrain;
-  const cave = terrain === 'rock' || terrain === 'ruins';
-  const h = hash2(tx, ty, 3);
-  ctx.fillStyle = shade(ground, (h - 0.5) * 0.08);
-  ctx.fillRect(px, py, TILE, TILE);
-  // speckles
-  ctx.fillStyle = shade(ground, -0.18);
-  for (let i = 0; i < 4; i++) {
-    const sx = hash2(tx * 7 + i, ty, 1) * (TILE - 4);
-    const sy = hash2(tx, ty * 7 + i, 2) * (TILE - 4);
-    ctx.fillRect(px + sx, py + sy, 3, 2);
-  }
-  if (t === '=' && terrain === 'ruins') {
-    ctx.fillStyle = '#a09a90';
-    ctx.fillRect(px, py, TILE, TILE);
-    ctx.strokeStyle = '#7a746a';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(px + 1, py + 1, TILE / 2 - 2, TILE / 2 - 2);
-    ctx.strokeRect(px + TILE / 2 + 1, py + TILE / 2 + 1, TILE / 2 - 2, TILE / 2 - 2);
-    ctx.strokeRect(px + TILE / 2 + 1, py + 1, TILE / 2 - 2, TILE / 2 - 2);
-    ctx.strokeRect(px + 1, py + TILE / 2 + 1, TILE / 2 - 2, TILE / 2 - 2);
-  } else if (t === '=') {
-    ctx.fillStyle = terrain === 'snow' ? '#c8d4e0' : cave ? '#8a7258' : '#c8b07a';
-    ctx.fillRect(px, py, TILE, TILE);
-    ctx.fillStyle = cave ? '#77614a' : '#b49a64';
-    for (let i = 0; i < 3; i++) ctx.fillRect(px + hash2(tx + i, ty, 8) * 40, py + hash2(tx, ty + i, 9) * 40, 6, 4);
-  } else if (t === ',') {
-    const sway = Math.sin(time / 500 + tx * 0.7 + ty * 0.3) * 2;
-    ctx.strokeStyle = cave ? '#4a3a30' : shade(ground, -0.35);
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 5; i++) {
-      const bx = px + 6 + i * 9 + hash2(tx, ty, i) * 4;
-      const by = py + 40 - (i % 2) * 14;
-      ctx.beginPath();
-      ctx.moveTo(bx - 4, by + 6);
-      ctx.lineTo(bx + sway, by - 12);
-      ctx.lineTo(bx + 4, by + 6);
-      ctx.stroke();
-    }
-  } else if (t === '*') {
-    const cols = ['#f06080', '#f0e060', '#ffffff', '#a080f0'];
-    for (let i = 0; i < 3; i++) {
-      ctx.fillStyle = cols[Math.floor(hash2(tx, ty, i + 20) * 4)];
-      ctx.fillRect(px + 8 + hash2(tx, ty, i + 30) * 30, py + 8 + hash2(tx, ty, i + 40) * 30, 5, 5);
+  if (t === ',') {
+    const base = rgbOf(map.area?.ground ?? TOWN_GROUND);
+    const cave = terrain === 'rock' || terrain === 'ruins';
+    const root = cave ? '#3a2e26' : css(tone(base, -0.42));
+    const mid = cave ? '#5a4a3a' : css(tone(base, -0.18));
+    const tip = cave ? '#7a6a54' : terrain === 'snow' ? '#e8f0f8' : css(tone(base, 0.22));
+    const wind = time / 520 + tx * 0.55 + ty * 0.35;
+    for (let c = 0; c < 4; c++) {
+      const cx = px + 11 + (c % 2) * 24 + (hash2(tx, ty, c + 50) - 0.5) * 8;
+      const cy = py + 22 + Math.floor(c / 2) * 22 + (hash2(tx, ty, c + 60) - 0.5) * 6;
+      const sway = Math.sin(wind + c * 0.8) * 2.5;
+      for (let b = 0; b < 7; b++) {
+        const bx = cx + (b - 3) * 2.4;
+        const hgt = 15 + ((b * 7 + c * 3) % 5) * 1.8;
+        const lean = (b - 3) * 1.3 + sway;
+        ctx.fillStyle = b % 2 ? root : mid;
+        ctx.beginPath();
+        ctx.moveTo(bx - 1.8, cy);
+        ctx.lineTo(bx + lean, cy - hgt);
+        ctx.lineTo(bx + 1.8, cy);
+        ctx.fill();
+        ctx.fillStyle = tip;
+        ctx.fillRect(Math.round(bx + lean - 0.5), Math.round(cy - hgt), 1, 3);
+      }
     }
   } else if (t === '~') {
-    ctx.fillStyle = terrain === 'marsh' ? '#3a5a50' : terrain === 'snow' ? '#8ec4e4' : '#3a78c0';
-    ctx.fillRect(px, py, TILE, TILE);
-    ctx.strokeStyle = '#7ab4e8';
-    ctx.lineWidth = 2;
+    const lite = terrain === 'marsh' ? 'rgba(170,210,190,0.55)' : 'rgba(210,236,255,0.7)';
     for (let i = 0; i < 2; i++) {
-      const wy = py + 14 + i * 20;
-      const off = ((time / 60 + tx * 13 + i * 20) % TILE);
+      const k = (time / 2600 + hash2(tx, ty, i + 70)) % 1;
+      const wx = px + 12 + hash2(tx, ty, i + 80) * 22;
+      const wy = py + 16 + i * 14;
+      ctx.strokeStyle = lite.replace(/[\d.]+\)$/, `${(Math.sin(k * Math.PI) * 0.7).toFixed(2)})`);
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(px + off - 10, wy);
-      ctx.quadraticCurveTo(px + off - 5, wy - 4, px + off, wy);
+      ctx.moveTo(wx - 6 - k * 4, wy);
+      ctx.quadraticCurveTo(wx, wy - 3, wx + 6 + k * 4, wy);
       ctx.stroke();
+    }
+    const s = (time / 1700 + hash2(tx, ty, 90)) % 1;
+    if (s < 0.12 && terrain !== 'marsh') {
+      const r = Math.sin((s / 0.12) * Math.PI) * 4;
+      ctx.fillStyle = '#ffffff';
+      const sx = px + 14 + hash2(tx, ty, 91) * 20;
+      const sy = py + 14 + hash2(tx, ty, 92) * 20;
+      ctx.fillRect(sx - r, sy, r * 2, 1);
+      ctx.fillRect(sx, sy - r, 1, r * 2);
     }
   } else if (t === '>' || t === '<') {
     // Stairs: into the dark to go on, up into the light to go back.
     const on = t === '>';
-    ctx.fillStyle = '#4a4650';
+    ctx.fillStyle = '#3a3640';
     ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
     for (let i = 0; i < 5; i++) {
       const v = on ? 190 - i * 38 : 90 + i * 34;
@@ -457,8 +760,6 @@ export function drawTile(ctx: CanvasRenderingContext2D, map: FieldMap, tx: numbe
     ctx.lineWidth = 3;
     ctx.strokeRect(px + 2, py + 2, TILE - 4, TILE - 4);
   } else if (t === 'E') {
-    ctx.fillStyle = '#c8b07a';
-    ctx.fillRect(px, py, TILE, TILE);
     const g = ctx.createRadialGradient(px + 24, py + 24, 2, px + 24, py + 24, 22);
     g.addColorStop(0, 'rgba(255,255,255,0.95)');
     g.addColorStop(0.5 + 0.2 * Math.sin(time / 300), 'rgba(120,200,255,0.6)');
@@ -468,83 +769,295 @@ export function drawTile(ctx: CanvasRenderingContext2D, map: FieldMap, tx: numbe
   }
 }
 
+// --- trees and rocks --------------------------------------------------------------------
+// Each is drawn once into a small picture (a few shapes per land) and kept.
+
+const TALL_W = 72;
+const TALL_H = 104;
+const tallCache = new Map<string, HTMLCanvasElement>();
+
+function circle(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  g.beginPath();
+  g.arc(x, y, r, 0, Math.PI * 2);
+  g.fill();
+}
+
+// A leafy tree, its foot at (36, 100): a trunk, then a crown of round clumps -- outline, shade, leaves, sunlit tops.
+function paintTree(g: CanvasRenderingContext2D, v: number, pal: { line: string; dark: string; mid: string; lite: string; trunk: string }): void {
+  const r = (k: number) => hash2(v, k, 77);
+  const cx = 36;
+  const top = 46 - r(1) * 10;
+  g.fillStyle = '#2a1a10';
+  g.fillRect(cx - 6, 64, 12, 36);
+  g.fillStyle = pal.trunk;
+  g.fillRect(cx - 4, 64, 8, 35);
+  g.fillStyle = 'rgba(0,0,0,0.25)';
+  g.fillRect(cx + 1, 64, 3, 35);
+  g.fillStyle = '#2a1a10';
+  g.fillRect(cx - 9, 96, 5, 3);
+  g.fillRect(cx + 4, 97, 5, 2);
+  const clumps: Array<[number, number, number]> = [
+    [cx - 13 - r(2) * 3, top + 10, 14 + r(3) * 3],
+    [cx + 12 + r(4) * 3, top + 12, 13 + r(5) * 3],
+    [cx, top + 18, 16],
+    [cx - 2 + r(6) * 4, top - 2, 15 + r(7) * 3],
+  ];
+  g.fillStyle = pal.line;
+  for (const [x, y, rr] of clumps) circle(g, x, y, rr + 2);
+  g.fillStyle = pal.dark;
+  for (const [x, y, rr] of clumps) circle(g, x, y, rr);
+  g.fillStyle = pal.mid;
+  for (const [x, y, rr] of clumps) circle(g, x - rr * 0.22, y - rr * 0.25, rr * 0.72);
+  g.fillStyle = pal.lite;
+  for (const [x, y, rr] of clumps) circle(g, x - rr * 0.38, y - rr * 0.45, rr * 0.32);
+  // leaf flecks
+  for (let i = 0; i < 14; i++) {
+    const [x, y, rr] = clumps[i % clumps.length];
+    const a = r(20 + i) * Math.PI * 2;
+    const d = r(40 + i) * rr * 0.8;
+    g.fillStyle = i % 3 ? pal.dark : pal.lite;
+    g.fillRect(Math.round(x + Math.cos(a) * d), Math.round(y + Math.sin(a) * d), 2, 2);
+  }
+}
+
+function paintPine(g: CanvasRenderingContext2D, v: number): void {
+  const r = (k: number) => hash2(v, k, 78);
+  const cx = 36;
+  g.fillStyle = '#3a2618';
+  g.fillRect(cx - 4, 82, 8, 18);
+  const tiers = 4;
+  const lift = r(1) * 8;
+  for (let i = 0; i < tiers; i++) {
+    const w = 25 - i * 5;
+    const y = 88 - i * 15 - lift;
+    const tri = (dw: number, dy: number, fill: string) => {
+      g.fillStyle = fill;
+      g.beginPath();
+      g.moveTo(cx - w - dw, y + dy);
+      g.lineTo(cx, y - 24 - dw + dy);
+      g.lineTo(cx + w + dw, y + dy);
+      g.fill();
+    };
+    tri(2, 1, '#14302a');
+    tri(0, 0, '#2a5a48');
+    g.fillStyle = '#3a7058';
+    g.beginPath();
+    g.moveTo(cx - w * 0.7, y - 2);
+    g.lineTo(cx, y - 24);
+    g.lineTo(cx - 2, y - 2);
+    g.fill();
+    // snow on the boughs
+    g.fillStyle = '#f4f8ff';
+    g.beginPath();
+    g.moveTo(cx - w * 0.6, y - 9);
+    g.lineTo(cx, y - 24);
+    g.lineTo(cx + w * 0.6, y - 9);
+    g.quadraticCurveTo(cx + w * 0.3, y - 6, cx, y - 9);
+    g.quadraticCurveTo(cx - w * 0.3, y - 6, cx - w * 0.6, y - 9);
+    g.fill();
+    g.fillStyle = '#c8d8ec';
+    g.fillRect(cx + 2, y - 11, Math.round(w * 0.4), 2);
+  }
+}
+
+function paintRock(g: CanvasRenderingContext2D, v: number, base: Rgb): void {
+  const r = (k: number) => hash2(v, k, 79);
+  const cx = 36;
+  const body = css(tone(base, -0.1 - r(9) * 0.12));
+  const lite = css(tone(base, 0.22));
+  const dark = css(tone(base, -0.42));
+  if (r(1) < 0.4) {
+    // a spire of rock
+    const h = 58 + r(2) * 20;
+    const pts: Array<[number, number]> = [[cx - 18, 100], [cx - 10, 100 - h * 0.55], [cx - 3, 100 - h], [cx + 6, 100 - h * 0.7], [cx + 18, 100]];
+    const poly = (p: Array<[number, number]>, fill: string, grow = 0) => {
+      g.fillStyle = fill;
+      g.beginPath();
+      p.forEach(([x, y], i) => (i ? g.lineTo(x + (x < cx ? -grow : grow), y - grow) : g.moveTo(x - grow, y)));
+      g.fill();
+    };
+    poly(pts, '#1e1612', 2);
+    poly(pts, body);
+    poly([[cx - 10, 100 - h * 0.55], [cx - 3, 100 - h], [cx - 1, 100 - h * 0.4], [cx - 8, 96]], lite);
+    g.fillStyle = dark;
+    g.fillRect(cx + 4, 100 - h * 0.45, 2, h * 0.3);
+    return;
+  }
+  // a boulder, lit from the upper left, with a crack and a little moss or ash
+  const w = 18 + r(3) * 12;
+  const h = 22 + r(4) * 18;
+  const y = 100 - h;
+  g.fillStyle = '#1e1612';
+  g.beginPath();
+  g.ellipse(cx, 100 - h / 2, w + 2, h / 2 + 2, 0, Math.PI, 0);
+  g.lineTo(cx + w + 2, 100);
+  g.lineTo(cx - w - 2, 100);
+  g.fill();
+  g.fillStyle = body;
+  g.beginPath();
+  g.ellipse(cx, 100 - h / 2, w, h / 2, 0, Math.PI, 0);
+  g.lineTo(cx + w, 99);
+  g.lineTo(cx - w, 99);
+  g.fill();
+  g.fillStyle = lite;
+  g.beginPath();
+  g.ellipse(cx - w * 0.3, y + h * 0.3, w * 0.45, h * 0.2, -0.3, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = dark;
+  g.beginPath();
+  g.ellipse(cx + w * 0.35, 100 - h * 0.25, w * 0.5, h * 0.22, 0, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = dark;
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(cx + 2, y + 6);
+  g.lineTo(cx + 6, y + h * 0.4);
+  g.lineTo(cx + 2, y + h * 0.6);
+  g.stroke();
+  if (r(5) < 0.5) {
+    // a smaller stone leaning on it
+    const sx = cx + (r(6) < 0.5 ? -w : w) * 0.8;
+    g.fillStyle = '#1e1612';
+    g.beginPath();
+    g.ellipse(sx, 94, 11, 8, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = body;
+    g.beginPath();
+    g.ellipse(sx, 94, 9.5, 6.5, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = lite;
+    g.fillRect(Math.round(sx) - 5, 90, 5, 2);
+  }
+}
+
+function paintPillar(g: CanvasRenderingContext2D, v: number): void {
+  const r = (k: number) => hash2(v, k, 80);
+  const cx = 36;
+  const top = 50 - r(1) * 26;
+  g.fillStyle = '#3e3a36';
+  g.fillRect(cx - 17, 90, 34, 10);
+  g.fillStyle = '#6a6460';
+  g.fillRect(cx - 15, 91, 30, 8);
+  g.fillStyle = '#3e3a36';
+  g.fillRect(cx - 12, top - 2, 24, 92 - top);
+  g.fillStyle = '#b0a898';
+  g.fillRect(cx - 10, top, 20, 90 - top);
+  g.fillStyle = '#c8c0b0';
+  g.fillRect(cx - 10, top, 5, 90 - top);
+  g.fillStyle = '#8a8478';
+  g.fillRect(cx + 1, top, 2, 90 - top);
+  g.fillRect(cx + 6, top, 2, 90 - top);
+  g.fillStyle = '#d8d0c0';
+  g.beginPath();
+  g.moveTo(cx - 10, top);
+  g.lineTo(cx - 4, top - 7);
+  g.lineTo(cx + 3, top + 1);
+  g.lineTo(cx + 10, top - 5);
+  g.lineTo(cx + 10, top + 3);
+  g.lineTo(cx - 10, top + 3);
+  g.fill();
+  if (r(2) < 0.6) {
+    g.fillStyle = '#5a7a44';
+    g.fillRect(cx - 10, top + 30 + r(3) * 20, 6, 4);
+    g.fillRect(cx - 8, 86, 10, 4);
+  }
+}
+
 // Trees and rocks are drawn with the figures, sorted by row, so they can stand in front of them.
 export function drawTall(ctx: CanvasRenderingContext2D, map: FieldMap, tx: number, ty: number, px: number, py: number): void {
   if ((map.tiles[ty]?.[tx] ?? 'T') !== 'T') return;
+  const terrain = map.area?.terrain ?? 'town';
+  const v = Math.floor(hash2(tx, ty, 4) * 6);
+  const key = `${terrain}|${map.area?.ground ?? ''}|${v}`;
+  let spr = tallCache.get(key);
+  if (!spr) {
+    spr = document.createElement('canvas');
+    spr.width = TALL_W;
+    spr.height = TALL_H;
+    const g = spr.getContext('2d')!;
+    if (terrain === 'ruins') paintPillar(g, v);
+    else if (terrain === 'snow') paintPine(g, v);
+    else if (terrain === 'rock') paintRock(g, v, rgbOf(map.area?.ground ?? TOWN_GROUND));
+    else if (terrain === 'forest') paintTree(g, v, { line: '#0c2010', dark: '#1c4422', mid: '#2c6030', lite: '#4a8040', trunk: '#5a3e24' });
+    else if (terrain === 'marsh') paintTree(g, v, { line: '#14221a', dark: '#2c4634', mid: '#3e5e44', lite: '#5c7e58', trunk: '#4a3a2a' });
+    else paintTree(g, v, { line: '#163418', dark: '#2a6a2e', mid: '#3e8a3c', lite: '#6cb454', trunk: '#6a4a2a' });
+    tallCache.set(key, spr);
+  }
+  // a little shift from tile to tile so rows of them do not line up like soldiers
+  const jx = Math.round((hash2(tx, ty, 6) - 0.5) * 6);
+  ctx.drawImage(spr, px + TILE / 2 - TALL_W / 2 + jx, py + TILE - TALL_H + 2);
+}
+
+// --- the air over a land -----------------------------------------------------------------
+// Snow falling, leaves drifting, fireflies over the marsh, sparks in a hot cave, dust in old halls; and the edges of
+// the view in shade.
+
+const vignetteCache = new Map<string, HTMLCanvasElement>();
+export function drawAmbient(ctx: CanvasRenderingContext2D, map: FieldMap, camX: number, camY: number, W: number, H: number, time: number): void {
   const terrain = map.area?.terrain;
-  const cave = terrain === 'rock';
-  const h = hash2(tx, ty, 4);
-  if (terrain === 'ruins') {
-    // A broken pillar.
-    const top = py - 10 - h * 22;
-    ctx.fillStyle = '#6a6460';
-    ctx.fillRect(px + 10, py + TILE - 8, 28, 8);
-    ctx.fillStyle = '#b0a898';
-    ctx.fillRect(px + 14, top, 20, py + TILE - 8 - top);
-    ctx.fillStyle = '#8a8478';
-    ctx.fillRect(px + 14, top, 5, py + TILE - 8 - top);
-    ctx.fillRect(px + 28, top, 3, py + TILE - 8 - top);
-    ctx.fillStyle = '#c8c0b0';
-    ctx.beginPath();
-    ctx.moveTo(px + 14, top);
-    ctx.lineTo(px + 20, top - 6);
-    ctx.lineTo(px + 27, top + 2);
-    ctx.lineTo(px + 34, top - 4);
-    ctx.lineTo(px + 34, top + 3);
-    ctx.lineTo(px + 14, top + 3);
-    ctx.fill();
-    return;
-  }
-  if (terrain === 'snow') {
-    // A pine under snow.
-    ctx.fillStyle = '#5a4030';
-    ctx.fillRect(px + 21, py + 30, 6, 16);
-    for (let i = 0; i < 3; i++) {
-      const w = 20 - i * 5;
-      const y = py + 32 - i * 13 - h * 4;
-      ctx.fillStyle = '#2a5a48';
-      ctx.beginPath();
-      ctx.moveTo(px + 24 - w, y);
-      ctx.lineTo(px + 24, y - 18);
-      ctx.lineTo(px + 24 + w, y);
-      ctx.fill();
-      ctx.fillStyle = '#f4f8ff';
-      ctx.beginPath();
-      ctx.moveTo(px + 24 - w * 0.55, y - 8);
-      ctx.lineTo(px + 24, y - 18);
-      ctx.lineTo(px + 24 + w * 0.55, y - 8);
-      ctx.fill();
+  const id = map.area?.id ?? 'town';
+  const t = time / 1000;
+  const wrap = (v: number, m: number) => ((v % m) + m) % m;
+  const field = (n: number, fn: (i: number, x: number, y: number) => void, par = 0.6) => {
+    for (let i = 0; i < n; i++) {
+      const x = wrap(hash2(i, 1, 99) * (W + 60) - camX * par, W + 60) - 30;
+      const y = wrap(hash2(i, 2, 99) * (H + 60) - camY * par, H + 60) - 30;
+      fn(i, x, y);
     }
-    return;
+  };
+  if (terrain === 'snow') {
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    field(46, (i, x, y) => {
+      const s = 1 + (i % 3);
+      const fy = wrap(y + t * (18 + s * 10), H + 60) - 30;
+      const fx = x + Math.sin(t * 1.3 + i) * 8;
+      ctx.fillRect(Math.round(fx), Math.round(fy), s + 1, s + 1);
+    }, 0.8);
+  } else if (terrain === 'forest' || terrain === 'grass' || !map.area) {
+    const n = terrain === 'forest' ? 12 : 5;
+    field(n, (i, x, y) => {
+      const fy = wrap(y + t * 22, H + 60) - 30;
+      const fx = x + Math.sin(t * 1.6 + i * 2) * 18;
+      const flip = Math.sin(t * 3 + i) > 0;
+      ctx.fillStyle = i % 2 ? '#d8a040' : terrain === 'forest' ? '#6aa040' : '#f0f0d0';
+      ctx.fillRect(Math.round(fx), Math.round(fy), flip ? 4 : 2, flip ? 2 : 3);
+    });
+  } else if (terrain === 'marsh') {
+    field(16, (i, x, y) => {
+      const glow = 0.5 + 0.5 * Math.sin(t * 2.2 + i * 1.7);
+      const fx = x + Math.sin(t * 0.7 + i) * 20;
+      const fy = y + Math.cos(t * 0.9 + i * 2) * 14;
+      ctx.fillStyle = `rgba(200,255,140,${(glow * 0.25).toFixed(2)})`;
+      circle(ctx, fx, fy, 6);
+      ctx.fillStyle = `rgba(240,255,190,${glow.toFixed(2)})`;
+      ctx.fillRect(Math.round(fx) - 1, Math.round(fy) - 1, 3, 3);
+    });
+  } else if (terrain === 'rock' || terrain === 'ruins') {
+    const hot = id === 'cave' || id === 'nest';
+    field(hot ? 22 : 14, (i, x, y) => {
+      const fy = wrap(y - t * (hot ? 26 : 8), H + 60) - 30;
+      const fx = x + Math.sin(t + i) * 10;
+      const a = 0.4 + 0.4 * Math.sin(t * 3 + i);
+      ctx.fillStyle = hot ? `rgba(255,${150 + (i % 4) * 25},60,${a.toFixed(2)})` : `rgba(230,220,200,${(a * 0.6).toFixed(2)})`;
+      ctx.fillRect(Math.round(fx), Math.round(fy), 2, 2);
+    });
   }
-  if (cave) {
-    ctx.fillStyle = '#5a4a40';
-    ctx.beginPath();
-    ctx.moveTo(px + 2, py + TILE);
-    ctx.lineTo(px + 10 + h * 8, py + 4 - h * 10);
-    ctx.lineTo(px + 34, py + 2);
-    ctx.lineTo(px + TILE - 2, py + TILE);
-    ctx.fill();
-    ctx.fillStyle = '#7a6a5a';
-    ctx.beginPath();
-    ctx.moveTo(px + 10 + h * 8, py + 4 - h * 10);
-    ctx.lineTo(px + 34, py + 2);
-    ctx.lineTo(px + 26, py + 26);
-    ctx.fill();
-    return;
+  const dim = terrain === 'rock' || terrain === 'ruins' ? 0.5 : terrain === 'forest' || terrain === 'marsh' ? 0.42 : terrain === 'snow' ? 0.16 : 0.26;
+  const key = `${W}x${H}|${dim}`;
+  let vg = vignetteCache.get(key);
+  if (!vg) {
+    vg = document.createElement('canvas');
+    vg.width = W;
+    vg.height = H;
+    const g = vg.getContext('2d')!;
+    const grad = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) / 2);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, `rgba(0,0,0,${dim})`);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, W, H);
+    vignetteCache.set(key, vg);
   }
-  const dark = map.area?.terrain === 'forest' || map.area?.terrain === 'marsh';
-  ctx.fillStyle = '#6a4a2a';
-  ctx.fillRect(px + 20, py + 26, 8, 20);
-  const r = 18 + h * 5;
-  ctx.fillStyle = dark ? '#1f4a26' : '#2e6a30';
-  ctx.beginPath();
-  ctx.arc(px + 24, py + 18 - h * 6, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = dark ? '#2e6234' : '#448a40';
-  ctx.beginPath();
-  ctx.arc(px + 18, py + 12 - h * 6, r * 0.55, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.drawImage(vg, 0, 0);
 }
 
 export function drawGate(ctx: CanvasRenderingContext2D, px: number, py: number, open: boolean, time: number, hue: string): void {
@@ -630,9 +1143,17 @@ export function walkerPos(w: Walker): { x: number; y: number } {
   return { x: w.fromX + (w.x - w.fromX) * w.t, y: w.fromY + (w.y - w.fromY) * w.t };
 }
 
-export function drawFigure(ctx: CanvasRenderingContext2D, model: string, color: string, facing: Facing, px: number, py: number, time: number, moving: boolean, tints?: Record<string, string>, fx?: string): void {
-  const spr = getSprite(model, color, facing, { kind: 'idle', time: moving ? time * 2 : time }, tints, fx);
-  if (spr) ctx.drawImage(spr, px, py + TILE - spr.height + 6);
+// A figure on the map with its shadow. `stride` (how far it has walked, in strides of two tiles) drives its legs while it
+// moves, so its feet keep pace with the ground; one with no legs hops along instead.
+export function drawFigure(ctx: CanvasRenderingContext2D, model: string, color: string, facing: Facing, px: number, py: number, time: number, moving: boolean, tints?: Record<string, string>, fx?: string, stride = 0): void {
+  const spr = getSprite(model, color, facing, moving ? { kind: 'walk', phase: stride } : { kind: 'idle', time }, tints, fx);
+  if (!spr) return;
+  const hop = moving && !hasLegs(model) ? Math.abs(Math.sin(stride * Math.PI * 2)) * 5 : 0;
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.beginPath();
+  ctx.ellipse(px + TILE / 2, py + TILE - 3, 15 - hop, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.drawImage(spr, px, Math.round(py + TILE - spr.height + 6 - hop));
 }
 
 export function isSolid(map: FieldMap, x: number, y: number): boolean {
