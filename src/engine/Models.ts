@@ -1968,6 +1968,12 @@ const TRAVELER = model((m) => {
     'arm.L': { rx: -0.5 },
     '*': { dz: 0.2 * Math.abs(sn(t)) },
   });
+  // Striding: legs well apart and lifted, the free arm swinging, the stick planted forward at each step.
+  m.walk = (t) =>
+    pose(walk(t, { leg: 0.8, lift: 2, arm: 0.6, bob: 0.9, sway: 0.05 }), {
+      body: { rx: 0.14 },
+      head: { rx: 0.12, dy: -0.6 },
+    });
   m.attack = personStrike;
 });
 

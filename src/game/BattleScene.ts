@@ -2,9 +2,18 @@ import { Battle, type Action, type Battler, type Hit, type Opening, type Outcome
 import { ITEMS, ITEM_ORDER } from './items';
 import { SKILLS, type Area, type Family, type Species } from './data';
 import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, maxLevel, skillsOf, speciesOf } from './Monster';
-import { getSprite, warm } from '../engine/Sprite';
+import { bulk, getSprite, warm } from '../engine/Sprite';
 import { hideMessage, menu, say, type MenuItem } from './Ui';
 import { kindOf, music, play as playSound, prepareCries, sfx } from './Sfx';
+
+// How big a wild monster of each rank looks (in painted pixels of its plain sprite), to even out the models' sizes:
+// a rare one stands bigger than a common one, whatever size its model was made at.
+const BULK_BY_RANK = [0, 520, 600, 700, 860, 1100];
+function sizeFix(sp: { model: string; rank: number }): number {
+  const a = bulk(sp.model);
+  if (!a) return 1;
+  return Math.max(0.72, Math.min(1.3, Math.pow(BULK_BY_RANK[Math.max(1, Math.min(5, sp.rank))] / a, 0.4)));
+}
 
 const EL_COLOR: Record<string, string> = { fire: '#ff7030', ice: '#a0e0ff', bolt: '#fff060', wind: '#90f0b8', earth: '#c89858', dark: '#9050d8', heal: '#fff0c0' };
 
@@ -133,7 +142,8 @@ export class BattleScene {
 
   private enemyPos(b: Battler, W: number): { x: number; y: number; scale: number } {
     const n = this.battle.enemies.length;
-    const scale = (this.battle.boss && b.index === 0 ? 3.2 : 2.2) * Math.min(1.5, speciesOf(b.data).scale ?? 1);
+    const sp = speciesOf(b.data);
+    const scale = (this.battle.boss && b.index === 0 ? 3.2 : 2.2) * Math.min(1.5, sp.scale ?? 1) * sizeFix(sp);
     const spread = Math.min(220, (W - 160) / Math.max(1, n - 1));
     let x = W / 2 + (b.index - (n - 1) / 2) * spread;
     if (this.battle.boss && n > 1) x = b.index === 0 ? W / 2 : W / 2 + (b.index === 1 ? -1 : 1) * 230;

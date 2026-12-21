@@ -1,4 +1,4 @@
-import { HEADROOM, composePose, renderCells } from './Voxel';
+import { HEADROOM, type Pose, type Voxels, composePose, renderCells } from './Voxel';
 import { MODELS } from './Models';
 import type { Facing } from './Color';
 
@@ -8,14 +8,62 @@ import type { Facing } from './Color';
 export const SPRITE_W = 48;
 export const SPRITE_H = 48 + HEADROOM;
 
-export type Motion = { kind: 'idle'; time: number; phase?: number } | { kind: 'attack'; progress: number } | { kind: 'still' };
+export type Motion = { kind: 'idle'; time: number; phase?: number } | { kind: 'attack'; progress: number } | { kind: 'walk'; phase: number } | { kind: 'still' };
 
 const IDLE_FRAMES = 12;
 const IDLE_MS = 960;
 const ATTACK_FRAMES = 12;
+const WALK_FRAMES = 8;
+
+// A model's walk: its own if it has one; legs swinging in turn (arms against them, a bob at each step) if it has legs;
+// otherwise its idle motion.
+function walkPose(model: Voxels, t: number): Pose {
+  if (model.walk) return model.walk(t);
+  const has = (n: string) => model.parts.some((p) => p.name === n);
+  if (!has('leg.L') && !has('leg.R')) return model.idle(t);
+  const s = Math.sin(t * Math.PI * 2);
+  const pose: Pose = {
+    'leg.R': { rx: -0.6 * s, dz: 1.4 * Math.max(0, s) },
+    'leg.L': { rx: 0.6 * s, dz: 1.4 * Math.max(0, -s) },
+    '*': { dz: 0.7 * Math.abs(s) },
+  };
+  if (has('arm.L')) pose['arm.L'] = { rx: -0.5 * s };
+  if (has('arm.R')) pose['arm.R'] = { rx: 0.5 * s };
+  // four legs: the hind ones step with the front ones of the other side
+  if (has('hind.L')) pose['hind.L'] = { rx: -0.6 * s, dz: 1.2 * Math.max(0, s) };
+  if (has('hind.R')) pose['hind.R'] = { rx: 0.6 * s, dz: 1.2 * Math.max(0, -s) };
+  return pose;
+}
 
 const poseCache = new Map<string, Uint8Array>();
 const spriteCache = new Map<string, HTMLCanvasElement>();
+
+// How much of the picture a model fills (its painted pixels, standing, seen from the front): the models were made
+// over time at rather different sizes, so a battle evens them out by this.
+const bulkCache = new Map<string, number>();
+export function bulk(name: string): number {
+  let v = bulkCache.get(name);
+  if (v === undefined) {
+    v = 0;
+    const s = getSprite(name, '#808080', { dx: 0, dy: 1 }, { kind: 'still' });
+    const d = s?.getContext('2d')?.getImageData(0, 0, s.width, s.height).data;
+    if (d) for (let i = 3; i < d.length; i += 4) if (d[i] > 0) v++;
+    bulkCache.set(name, v);
+  }
+  return v;
+}
+
+// Whether a model walks on legs (or has a walk of its own); the rest hop along.
+const legsCache = new Map<string, boolean>();
+export function hasLegs(name: string): boolean {
+  let v = legsCache.get(name);
+  if (v === undefined) {
+    const m = MODELS[name];
+    v = !!m && (!!m.ready().walk || m.parts.some((p) => p.name.startsWith('leg')));
+    legsCache.set(name, v);
+  }
+  return v;
+}
 
 export function hasModel(name: string): boolean {
   return name in MODELS;
@@ -84,6 +132,9 @@ export function getSprite(name: string, color: string, facing: Facing, motion: M
   if (motion.kind === 'idle') {
     frame = Math.floor((((motion.time / IDLE_MS + (motion.phase ?? 0)) % 1) + 1) % 1 * IDLE_FRAMES) % IDLE_FRAMES;
     frameKey = `idle${frame}`;
+  } else if (motion.kind === 'walk') {
+    frame = Math.floor((((motion.phase % 1) + 1) % 1) * WALK_FRAMES) % WALK_FRAMES;
+    frameKey = `walk${frame}`;
   } else if (motion.kind === 'attack') {
     frame = Math.max(0, Math.min(ATTACK_FRAMES - 1, Math.floor(motion.progress * ATTACK_FRAMES)));
     frameKey = `atk${frame}`;
@@ -98,7 +149,7 @@ export function getSprite(name: string, color: string, facing: Facing, motion: M
     const pk = `${name}|${frameKey}`;
     let posed = poseCache.get(pk);
     if (!posed) {
-      const pose = motion.kind === 'idle' ? model.idle(frame / IDLE_FRAMES) : model.attack(frame / (ATTACK_FRAMES - 1));
+      const pose = motion.kind === 'idle' ? model.idle(frame / IDLE_FRAMES) : motion.kind === 'walk' ? walkPose(model, frame / WALK_FRAMES) : model.attack(frame / (ATTACK_FRAMES - 1));
       posed = composePose(model, pose);
       poseCache.set(pk, posed);
       if (poseCache.size > 400) poseCache.delete(poseCache.keys().next().value!);
