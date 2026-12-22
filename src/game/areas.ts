@@ -2,7 +2,7 @@ import type { Area } from './data';
 
 // Every land there is. Each has twenty kinds of monsters living in it, by how often they turn up: `common` (4), `some`
 // (2) and `rare` (1). Every original
-// species of ★1-3 lives somewhere; 26 of the ★4 and 7 of the ★5 live nowhere, and are only ever born of breeding.
+// species of ★1-3 lives somewhere; 26 of the ★4 and every ★5 live nowhere, and are only ever born of breeding.
 // The main lands are taken in turn (each opens when the boss of the one before is beaten); the side ones are told of in
 // town, found behind a hidden way in, or opened for a few visits by a key from the shop.
 
@@ -283,7 +283,7 @@ export const AREA_DEFS: AreaDef[] = [
     floors: 6,
     common: 'mitsunoryu stegoryu tsubasaryu yoroiryu kameryu kubinagaryu hanehebi',
     some: 'rapparyu kokatori umihebi mitsukubi honeryu haryuu moriryu',
-    rare: 'tirano hi_mizuchi deka_ryuunoko',
+    rare: 'hyouryu hi_mizuchi deka_ryuunoko',
     vets: 'ootokage tamagoryu salamanda',
     boss: { species: 'ouryu', level: 56, plus: 8, name: 'ねぐらの竜王', minions: [['hi_mizuchi', 52], ['deka_ryuunoko', 52]] },
     terrain: 'forest',
@@ -319,7 +319,7 @@ export const AREA_DEFS: AreaDef[] = [
     floors: 7,
     common: 'oomukade arinohaha munetataki kesshouzeri ibaratsuta',
     some: 'honeryu gashadokuro lampmajin mitsukubi yoroioni sunadokei oohanabira',
-    rare: 'kurokishi yaminokage tenryu',
+    rare: 'wanyuudou yami_hannya yami_hitorikabuto',
     vets: 'purun chutaro kinokko gobuta kobatto',
     boss: { species: 'hatenoou', level: 60, plus: 16, name: 'はての王', minions: [['yaminokage', 58], ['kurokishi', 58]] },
     terrain: 'ruins',
@@ -338,7 +338,7 @@ export const AREA_DEFS: AreaDef[] = [
     floors: 5,
     common: 'kesshouzeri mitsuashi raichou lampmajin hyouryu ikkakun haryuu manmon',
     some: 'yuki_shikanoou yuki_kujakun kira_majutsushi yuki_yoroiarma',
-    rare: 'kaze_raichou tenryu',
+    rare: 'yuki_ningyo kaze_hagetakan',
     vets: 'hotarubi watabou piyoko tsuraran yukiwarashi fuwakumo',
     boss: {
       species: 'hoshiryu', level: 66, plus: -16, name: '星喰いの竜', minions: [['tenryu', 63], ['fushichou', 63]],
@@ -368,7 +368,7 @@ export const AREA_DEFS: AreaDef[] = [
     floors: 5,
     common: 'youganjin karakuri daichi yoroioni gyuuma hitotsuoni kaminarioni',
     some: 'tsumiking manmon yoroisai sunadokei wanyuudou',
-    rare: 'tetsu_karakuri tirano kurokishi',
+    rare: 'tetsu_kibatora rai_orgel tetsu_midareoni',
     vets: 'salamanda onibi yakanbo koakuma moguran',
     boss: {
       species: 'tetsu_karakuri', level: 72, plus: 3, name: '大炉の機神', minions: [['kazanryu', 69], ['kinpurun', 69]],
@@ -398,7 +398,7 @@ export const AREA_DEFS: AreaDef[] = [
     floors: 6,
     common: 'hyouryu mitsukubi honeryu haryuu moriryu umihebi raichou',
     some: 'oohanabira mitsuashi kira_yoroiryu',
-    rare: 'tenryu kodairyu deka_hyouryu tirano kaze_raichou',
+    rare: 'kesshouzeri manmon hi_mizuchi yuki_hanehebi kaze_hagetakan',
     vets: 'tamagoryu chunsuke kawasemin hachidorin puteran',
     boss: {
       species: 'ouryu', level: 79, plus: 22, name: '天宮の竜帝', minions: [['kodairyu', 76], ['deka_hyouryu', 76]],
@@ -428,7 +428,7 @@ export const AREA_DEFS: AreaDef[] = [
     floors: 7,
     common: 'gashadokuro lampmajin oomukade arinohaha honeryu wanyuudou',
     some: 'yoroioni sunadokei munetataki ibaratsuta',
-    rare: 'kurokishi yaminokage tirano kodairyu',
+    rare: 'yami_hannya yami_bourei gyuuma haryuu',
     vets: 'purun chutaro kinokko gobuta yurari kaburi',
     boss: {
       species: 'maou', level: 88, plus: 3, name: '終わりの魔王', minions: [['hatenoou', 84], ['yaminokage', 84]],
@@ -619,7 +619,7 @@ export const AREA_DEFS: AreaDef[] = [
     floors: 5,
     common: 'yukionna hakuchoun yukizaru seiuchin yuki_yoroiarma yuki_shikanoou yuki_kujakun',
     some: 'yuki_nenrinboku yuki_rokurokubi yuki_hanehebi kaze_hagetakan manmon ikkakun hyouryu',
-    rare: 'kesshouzeri raichou deka_hyouryu',
+    rare: 'kesshouzeri raichou yuki_ningyo',
     vets: 'rakkon kawasemin amenbon',
     boss: { species: 'hourin', level: 55, plus: 10, name: 'オーロラの 主', minions: [['kesshouzeri', 52], ['hyouryu', 52]] },
     terrain: 'snow',
@@ -708,7 +708,7 @@ export const AREA_DEFS: AreaDef[] = [
     floors: 5,
     common: 'kesshouzeri mitsuashi raichou oohanabira gashadokuro lampmajin munetataki ibaratsuta',
     some: 'ookujira ikkakun manmon yoroioni haryuu moriryu umihebi',
-    rare: 'kurokishi yaminokage tirano tenryu kodairyu',
+    rare: 'hyouryu mitsukubi honeryu karakuri sunadokei',
     boss: { species: 'fushichou', level: 27, plus: -14, name: '楽園の 守り鳥', minions: [['sakurabito', 24], ['tenba', 24]] },
     terrain: 'forest',
     ground: '#8a6aa0',
@@ -720,7 +720,7 @@ export const AREA_DEFS: AreaDef[] = [
     fruits: 1,
     need: 6,
     price: 2500,
-    how: '★4〜5の まものを スカウトしやすい（下の 階ほど しやすい）',
+    how: '★4の まものが あつまる。ふだんより スカウトしやすい（下の 階ほど しやすい）',
     scout: 1.3,
   },
 ];

@@ -861,11 +861,17 @@ export class Battle {
     const rank = speciesOf(target.data).rank;
     const worn = 1 - target.data.hp / target.stats.hp;
     const charm = this.alive('ally').some((b) => b.traits.has('charisma')) ? 1.3 : 1;
-    return Math.max(0.03, Math.min(0.95, (power / (target.stats.hp * 1.4)) * (0.5 + worn) / rank * Math.max(this.lure, lure) * charm * this.boon.scout));
+    // (the HP a key's room adds does not make it harder to win over)
+    const base = (power / ((target.stats.hp - (target.data.bonus?.hp ?? 0)) * 1.4)) * (0.5 + worn) / rank;
+    const help = Math.max(this.lure, lure) * charm * this.boon.scout;
+    // ★4 all but never come along, however strong the party: one in a hundred at best without something to help.
+    if (rank >= 4) return Math.max(0.002, Math.min(0.08, Math.min(1, base) * 0.01 * help));
+    return Math.max(0.03, Math.min(0.95, base * help));
   }
   // How it takes to the party: a rough idea of the chance.
   scoutMood(target: Battler, lure = 1): string {
     const p = this.scoutChance(target, lure);
+    if (speciesOf(target.data).rank >= 4) return p >= 0.03 ? '気位が 高いが ほんの 少し 気にしている…' : 'とても 気位が 高く まるで 相手にしていない…';
     return p >= 0.6 ? 'こちらに 興味しんしんだ！' : p >= 0.3 ? 'こちらの 様子を うかがっている…' : p >= 0.12 ? 'まだ 警戒しているようだ…' : 'まるで 相手にしていない…';
   }
   scout(target: Battler): TurnResult {
