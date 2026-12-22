@@ -16,10 +16,11 @@ const max = Object.fromEntries(STAT_KEYS.map((k) => [k, Math.max(...SPECIES.map(
 const where = new Map<string, string[]>();
 const addWhere = (id: string, t: string) => where.set(id, [...(where.get(id) ?? []), t]);
 for (const a of AREAS) {
-  for (const [id] of a.encounters) addWhere(id, `${a.name}${a.kind === 'side' ? '（よりみち）' : a.kind === 'key' ? '（かぎの部屋）' : ''}`);
+  for (const [id] of a.encounters) addWhere(id, `${a.name}${a.vets.includes(id) ? '（つわもの）' : ''}${a.kind === 'side' ? '（よりみち）' : a.kind === 'key' ? '（かぎの部屋）' : ''}`);
   addWhere(a.boss.species, `${a.name}のぬし${a.joins ? '（たおすと 必ず なかまになる）' : ''}`);
   for (const [id] of a.boss.minions) addWhere(id, `${a.name}（ぬしの おとも）`);
 }
+const wild = new Set(AREAS.flatMap((a) => a.encounters.map(([id]) => id)));
 for (const [k, v] of where) where.set(k, [...new Set(v)]);
 
 const famName = (f: Family) => FAMILY_NAME[f];
@@ -133,7 +134,7 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
       <h3>耐性（生まれつき）</h3>
       <p>${elems(sp) || 'とくに なし'}</p>
       <h3>出会える 場所</h3>
-      <p>${where.get(sp.id)?.map(esc).join('、') || '野生では 見かけない（配合で 生まれる）'}</p>
+      <p>${[...(wild.has(sp.id) ? [] : ['野生では 会えない（配合で 生まれる）']), ...(where.get(sp.id) ?? []).map(esc)].join('、')}</p>
       <h3>配合で 生まれる 組み合わせ</h3>
       ${howToBreed(sp).length ? `<ul class="br">${howToBreed(sp).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p>決まった 組み合わせは ない（同じ系統どうしの 配合で 生まれることも）</p>'}
       ${forms.length ? `<h3>ほかの すがた</h3><div class="forms">${forms.map((f) => `<button data-id="${f.id}"><canvas data-id="${f.id}"></canvas>${esc(f.name)}</button>`).join('')}</div>` : ''}`;

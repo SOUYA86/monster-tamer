@@ -2,7 +2,7 @@ import './style.css';
 import { AREAS, MAIN_AREAS, areaAt, areaById, tierOf, ELEMENT_NAME, FAMILY_NAME, KIT_MAX, LEARN, SKILLS, SKILL_EVOLVE, SPECIES, STAT_NAME, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, evolveAny, floorLevels, resistOf, type Area, type Element, type Family, type Species } from './game/data';
 import { ITEMS, ITEM_ORDER, peddlerStock, rollDrop, rollPrize, shopStock, type Ware } from './game/items';
 import {
-  BREED_LEVEL, type MonsterData, TACTIC_NAME, bossTeam, breed, breedChoices, breedResult,
+  BREED_LEVEL, type MonsterData, TACTIC_NAME, bossTeam, wildOne, breed, breedChoices, breedResult,
   createMonster, expToNext, healFull, knownOf, learnNew, maxLevel, poolOf, settleLearn, skillsOf, speciesOf, statsOf, traitsOf,
 } from './game/Monster';
 import { PARTY_MAX, type GameState, addItem, isOpen, addMonster, hasSave, load, newGame, save, takeItem } from './game/State';
@@ -1232,7 +1232,6 @@ function pickWeighted<T>(list: Array<[T, number]>): T {
 }
 
 // Wild monsters are a little weaker than raised ones (their stats x0.55).
-const WILD_PLUS = -18;
 
 async function wildBattle(area: Area): Promise<void> {
   const r = Math.random();
@@ -1242,7 +1241,7 @@ async function wildBattle(area: Area): Promise<void> {
     const id = pickWeighted(area.encounters);
     const [lo, hi] = floorLevels(area, map.floor);
     const lv = lo + Math.floor(Math.random() * (hi - lo + 1));
-    foes.push(createMonster(id, lv, area.wildPlus ?? WILD_PLUS));
+    foes.push(wildOne(area, id, lv));
   }
   const names = [...new Set(foes.map((f) => f.name))];
   await fight(foes, area, false, `${names.join('と ')}${names.length === 1 && foes.length > 1 ? 'たち' : ''}が あらわれた！`);
@@ -1316,7 +1315,7 @@ async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intr
     const m = battle.joinedMonster!;
     sfx.join();
     if (await confirm(`${m.name}を なかまに しますか？`)) {
-      const fresh = createMonster(m.species, m.level, Math.max(0, m.plus));
+      const fresh = createMonster(m.species, m.level, area?.vets.includes(m.species) && !spar ? 5 : Math.max(0, m.plus));
       const where = addMonster(st, fresh);
       await say(`${fresh.name}が なかまに くわわった！${where === 'ranch' ? '（牧場へ おくられた）' : ''}`);
     } else {

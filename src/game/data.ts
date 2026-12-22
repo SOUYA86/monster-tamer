@@ -1414,6 +1414,7 @@ export interface Area {
   floors: number; // how many floors, the boss's own (the last, with no wild monsters) among them
   wildPlus: number; // how raised the wild monsters are (-18: x0.55 of a raised one's stats)
   hard?: boolean; // 果ての その先: beyond the last of the plain lands; the boss is there again after it is beaten
+  vets: string[]; // of `encounters`, those known from the first lands: raised to match the others here
   advice?: string; // what to bring besides the level
   part: 'near' | 'far' | 'door' | 'hard' | 'side' | 'key'; // which list in town it is on
   kind?: 'side' | 'key'; // not one of the main lands
@@ -1431,10 +1432,11 @@ export interface Area {
   scout?: number;
 }
 
-export const AREAS: Area[] = AREA_DEFS.map(({ common, some, rare, ...d }) => ({
+export const AREAS: Area[] = AREA_DEFS.map(({ common, some, rare, vets, ...d }) => ({
   ...d,
+  vets: vets?.split(' ') ?? [],
   wildPlus: d.wildPlus ?? -18,
-  encounters: [[common, 4], [some, 2], [rare, 1]].flatMap(([ids, w]) => ((ids as string) || '').split(' ').filter(Boolean).map((id): [string, number] => [id, w as number])),
+  encounters: [[common, 4], [some, 2], [rare, 1], [vets, 2]].flatMap(([ids, w]) => ((ids as string) || '').split(' ').filter(Boolean).map((id): [string, number] => [id, w as number])),
 }));
 export const MAIN_AREAS = AREAS.filter((a) => !a.kind);
 export const areaById = (id: string): Area | undefined => AREAS.find((a) => a.id === id);
