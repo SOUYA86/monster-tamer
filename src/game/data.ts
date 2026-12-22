@@ -44,6 +44,11 @@ export interface Skill {
   breath?: boolean; // magic: a breath, as strong as the user's attack (not its wisdom)
   recoil?: number; // the user takes this share of the damage dealt
   selfDestruct?: boolean; // the user falls, and hits every foe with its remaining HP
+  elements?: Element[]; // of several elements at once: it hits with the one that does the most (`element` is the first)
+  sure?: StatusId[]; // always puts these on (but for one immune)
+  buffs?: Array<'atk' | 'def' | 'agi'>; // buff/debuff: all of these at once
+  cures?: boolean; // heal: cures every status too
+  secret?: true; // 秘伝: see SECRETS
   signature?: string; // learned only by this kind of variant (its label)
   desc: string;
 }
@@ -196,6 +201,27 @@ export const SKILLS: Record<string, Skill> = {
   tetsuzan: { id: 'tetsuzan', name: 'てつざんこう', mp: 5, target: 'enemy', kind: 'physical', power: 2.0, useDef: true, desc: '鉄の 山のような 体当たり。守りの 力で うつ' },
   kiyomenoame: { id: 'kiyomenoame', name: 'きよめの雨', mp: 6, target: 'allies', kind: 'cure', power: 0, element: 'heal', desc: '味方全員の 状態異常を なおす' },
   shibirenomai: { id: 'shibirenomai', name: 'いかずちのまい', mp: 11, target: 'enemies', kind: 'status', power: 0.55, status: 'paralyze', desc: '敵全体を 強く まひさせる' },
+  // --- 秘伝: ほかの 技が そろうと ひらめく 技（SECRETS） ---
+  hyouen: { id: 'hyouen', name: 'ひょうえんのうず', mp: 16, target: 'enemy', kind: 'magic', power: 100, element: 'fire', elements: ['fire', 'ice'], secret: true, desc: '炎と氷を ひとつにした うず。炎と氷の きくほうで ダメージ' },
+  raifuu: { id: 'raifuu', name: 'らいふうじん', mp: 22, target: 'enemies', kind: 'magic', power: 84, element: 'bolt', elements: ['bolt', 'wind'], secret: true, desc: '雷と風の 陣で 敵全体を うつ。雷と風の きくほうで ダメージ' },
+  yougan: { id: 'yougan', name: 'ようがんのたいが', mp: 22, target: 'enemies', kind: 'magic', power: 84, element: 'fire', elements: ['fire', 'earth'], secret: true, desc: '溶岩の 大河が 敵全体を のみこむ。炎と土の きくほうで ダメージ' },
+  meian: { id: 'meian', name: 'めいあんのさばき', mp: 18, target: 'enemy', kind: 'magic', power: 110, element: 'heal', elements: ['heal', 'dark'], secret: true, desc: '光と闇で 敵ひとりを さばく。光と闇の きくほうで ダメージ' },
+  banshou: { id: 'banshou', name: 'ばんしょうのかがやき', mp: 32, target: 'enemies', kind: 'magic', power: 105, element: 'heal', elements: ['fire', 'ice', 'bolt', 'wind', 'earth', 'dark', 'heal'], secret: true, desc: 'すべての 属性を たばねた 光。敵ごとに いちばん きく 属性で ダメージ' },
+  ryuuou: { id: 'ryuuou', name: 'さんらいのいき', mp: 22, target: 'enemies', kind: 'magic', power: 82, element: 'fire', elements: ['fire', 'ice', 'bolt'], breath: true, secret: true, desc: '炎と氷と雷の 息を いちどに はく。きく 属性で ダメージ。こうげきの 力で 威力が きまる' },
+  hyourai: { id: 'hyourai', name: 'ひょうらいけん', mp: 12, target: 'enemy', kind: 'physical', power: 4, element: 'ice', elements: ['ice', 'bolt'], secret: true, desc: '氷と雷を まとった 必殺の 一太刀。氷と雷の きくほうで ダメージ' },
+  tenchi: { id: 'tenchi', name: 'てんちざん', mp: 16, target: 'enemies', kind: 'physical', power: 2.8, element: 'wind', elements: ['wind', 'earth'], secret: true, desc: '天と地を きりさき 敵全体を 攻撃。風と土の きくほうで ダメージ' },
+  rengeki: { id: 'rengeki', name: 'きゅうしょれんげき', mp: 14, target: 'enemies', kind: 'physical', power: 0.9, hits: 3, crit: true, secret: true, desc: 'ランダムな敵を 3回 うつ。すべて かならず かいしんの いちげき' },
+  setsuna: { id: 'setsuna', name: 'せつなのいっせん', mp: 12, target: 'enemy', kind: 'physical', power: 1.9, first: true, crit: true, secret: true, desc: 'かならず 先手をとる 一閃。かわされず かならず かいしんの いちげき' },
+  ginga: { id: 'ginga', name: 'ぎんがらんぶ', mp: 20, target: 'enemies', kind: 'physical', power: 0.85, hits: 8, secret: true, desc: '銀河の ように ランダムな敵を 8回 うつ' },
+  fudou: { id: 'fudou', name: 'ふどうのてっつい', mp: 12, target: 'enemy', kind: 'physical', power: 2.8, useDef: true, pierce: true, secret: true, desc: '自分の 守りの 力で うつ。相手の 守りは つらぬく' },
+  inochigui: { id: 'inochigui', name: 'いのちぐらい', mp: 11, target: 'enemy', kind: 'physical', power: 3, element: 'dark', drain: true, secret: true, desc: '闇の きばで いのちを くらい あたえた ダメージの 半分 回復する' },
+  raibaku: { id: 'raibaku', name: 'らいばくしょう', mp: 10, target: 'enemy', kind: 'physical', power: 1.8, element: 'bolt', sure: ['paralyze'], secret: true, desc: '雷の 一撃。あたれば かならず まひさせる（無効の 相手は のぞく）' },
+  eimin: { id: 'eimin', name: 'えいみんのうた', mp: 14, target: 'enemies', kind: 'status', power: 1, status: 'sleep', sure: ['sleep'], secret: true, desc: '敵全体を かならず 眠らせる（無効の 相手は のぞく）' },
+  saiyaku: { id: 'saiyaku', name: 'さいやくのかぜ', mp: 18, target: 'enemies', kind: 'status', power: 1, status: 'poison', sure: ['poison', 'confuse', 'seal'], secret: true, desc: '敵全体を かならず 毒・こんらん・ふうじに する（無効の 相手は のぞく）' },
+  shukufuku: { id: 'shukufuku', name: 'せいめいのしゅくふく', mp: 28, target: 'allies', kind: 'heal', power: 9999, element: 'heal', cures: true, secret: true, desc: '味方全員の HPを ぜんぶ 回復し 状態異常も なおす' },
+  fushichou: { id: 'fushichou', name: 'ふしちょうのうた', mp: 18, target: 'ally', kind: 'revive', power: 1, element: 'heal', secret: true, desc: '力つきた 味方を HP満タンで 生きかえらせる' },
+  senjin: { id: 'senjin', name: 'せんじんのうた', mp: 12, target: 'allies', kind: 'buff', power: 0, buff: 'atk', buffs: ['atk', 'def', 'agi'], secret: true, desc: '味方全員の 攻撃・守り・素早さを いちどに 上げる' },
+  horobi: { id: 'horobi', name: 'ほろびのうた', mp: 12, target: 'enemies', kind: 'debuff', power: 0, buff: 'atk', buffs: ['atk', 'def', 'agi'], secret: true, desc: '敵全体の 攻撃・守り・素早さを いちどに さげる' },
 };
 
 // --- 特技の進化 ----------------------------------------------------------------------------
@@ -257,9 +283,12 @@ export interface Trait {
   master?: Element; // その属性の 技が つよくなる
   absorb?: Element; // その属性の ダメージを HPに かえる
   cost?: true; // デメリットも ある 体質（一覧で 分けて 見せるだけ）
-  pierce?: { el: Element; pct: 50 | 100 }; // 相手の その属性の 耐性を つらぬく（耐性-50 無効-100 吸収-150 に 足す）
+  pierce?: { el: Element; pct: 50 | 100 }; // 相手の その属性の 耐性を つらぬく（Battle.elementFactor）
   fang?: { status: StatusId; chance: number }; // 打撃で 相手を 状態異常に
   body?: { status: StatusId; chance: number }; // 打撃してきた 相手を 状態異常に
+  fangs?: Array<{ status: StatusId; chance: number }>; // several fangs in one
+  grants?: string[]; // in battle it counts as having these traits too
+  secret?: true; // 秘伝: see SECRETS
 }
 export const TRAITS: Record<string, Trait> = {
   regen: { id: 'regen', name: '自然回復', desc: 'ターンの おわりに HPが 1/16 回復する' },
@@ -328,7 +357,7 @@ export const TRAITS: Record<string, Trait> = {
   overcast: { id: 'overcast', name: '魔力過剰', desc: '【代償】とくぎの 消費MPが 1.5倍 → とくぎの 威力（ダメージ・回復）が 1.35倍', cost: true },
   reckless: { id: 'reckless', name: '捨て身', desc: '【代償】うける ダメージが 1.35倍 → あたえる ダメージが 1.35倍', cost: true },
   rearguard: { id: 'rearguard', name: 'しんがり', desc: '【代償】素早さ 3割 ダウン → かならず 最後に 動き（同じ体質どうしは 素早さ順）、動く ときに ようすを 見て 行動を きめなおす', cost: true },
-  chaos: { id: 'chaos', name: '混沌の力', desc: '【代償】すべての 属性の 耐性 -50% → すべての 属性に 貫通 +50%', cost: true },
+  chaos: { id: 'chaos', name: '混沌の力', desc: '【代償】すべての 属性に 弱くなる → 自分の 技は すべての 属性の 耐性を つらぬく', cost: true },
   saint: { id: 'saint', name: '慈悲の心', desc: '【代償】あたえる ダメージが 半分 → 回復の とくぎが 1.6倍', cost: true },
   heavy: { id: 'heavy', name: '重装甲', desc: '【代償】素早さ 3割 ダウン → 守りが 4割 アップ', cost: true },
   hasty: { id: 'hasty', name: '早業', desc: '【代償】守りが 1/4 ダウン → 素早さ 3.5割 アップ', cost: true },
@@ -342,6 +371,27 @@ export const TRAITS: Record<string, Trait> = {
   greed2: { id: 'greed2', name: '大がめつさ', desc: '勝ったとき もらえる ゴールドが 5割 ふえる' },
   treasure: { id: 'treasure', name: '宝さがし', desc: 'まものが アイテムを おとす 確率が 1.5倍' },
   treasure2: { id: 'treasure2', name: '宝の目', desc: 'まものが アイテムを おとす 確率が 2倍' },
+  // 秘伝の 体質（SECRETS）
+  enpyou: { id: 'enpyou', name: '炎氷の加護', desc: '炎と 氷の 両方が 無効になる', secret: true, grants: ['null_fire', 'null_ice'] },
+  fuurai: { id: 'fuurai', name: '風雷の加護', desc: '風と 雷の 両方が 無効になる', secret: true, grants: ['null_wind', 'null_bolt'] },
+  kouan: { id: 'kouan', name: '光闇の加護', desc: '光と 闇の 両方が 無効になる', secret: true, grants: ['null_heal', 'null_dark'] },
+  nanairo: { id: 'nanairo', name: '七色の衣', desc: '7つの 属性 すべての 耐性を もつ', secret: true, grants: ['res_fire', 'res_ice', 'res_bolt', 'res_wind', 'res_earth', 'res_dark', 'res_heal'] },
+  tensai: { id: 'tensai', name: '天災を食む者', desc: '炎・氷・雷・風の 4つの 属性を 吸収する', secret: true, grants: ['absorb_fire', 'absorb_ice', 'absorb_bolt', 'absorb_wind'] },
+  meikyou: { id: 'meikyou', name: '明鏡止水', desc: 'すべての 状態異常に かからない', secret: true, grants: ['null_poison', 'null_sleep', 'null_paralyze', 'null_confuse', 'null_seal'] },
+  hasha: { id: 'hasha', name: '属性の覇者', desc: 'すべての 属性の 使い手になり 相手の 耐性も つらぬく', secret: true, grants: ['master_fire', 'master_ice', 'master_bolt', 'master_wind', 'master_earth', 'master_dark', 'master_heal', 'pierce_fire', 'pierce_ice', 'pierce_bolt', 'pierce_wind', 'pierce_earth', 'pierce_dark', 'pierce_heal'] },
+  kanpa: { id: 'kanpa', name: '急所看破', desc: 'かいしんの いちげきが 2回に1回 出る', secret: true },
+  bushin: { id: 'bushin', name: '武神', desc: '打撃の ダメージが 7割 ふえる', secret: true },
+  madou: { id: 'madou', name: '大魔導', desc: '呪文の ダメージが 8割 ふえ とくぎの 消費MPが 半分になる', secret: true, grants: ['mpSave'] },
+  gensou: { id: 'gensou', name: '幻影の歩み', desc: '攻撃を とても よけやすく（35%）ほとんど いつも 先に 動ける', secret: true, grants: ['quick2'] },
+  kageboushi: { id: 'kageboushi', name: '分身', desc: '7割で 1ターンに 2回 動く', secret: true },
+  fujimi: { id: 'fujimi', name: '不死身', desc: 'たおれる ダメージを うけても 3度まで ふみとどまり ターンの おわりに HPが 1/6 回復する', secret: true },
+  ketsumei: { id: 'ketsumei', name: '血の盟約', desc: '打撃で あたえた ダメージの 半分 HPを すいとる', secret: true, grants: ['vampire'] },
+  jousai: { id: 'jousai', name: '難攻不落', desc: 'うける 打撃と 呪文の ダメージが 4割 へる', secret: true },
+  kagami: { id: 'kagami', name: '鏡の体', desc: '打撃を うけると 8割で やりかえし 呪文は うけた ダメージの 半分を かえす', secret: true, grants: ['mreturn'] },
+  wazawai: { id: 'wazawai', name: '災いの爪', desc: '打撃で 相手を 毒・まひ・眠り・ふうじに（それぞれ 1/4）', secret: true, fangs: [{ status: 'poison', chance: 0.25 }, { status: 'paralyze', chance: 0.25 }, { status: 'sleep', chance: 0.25 }, { status: 'seal', chance: 0.25 }] },
+  jibo: { id: 'jibo', name: '慈母の祈り', desc: '回復の 量が 8割 ふえ ターンの おわりに 味方全員の HPが 1/8 回復する', secret: true },
+  ikou: { id: 'ikou', name: '王の威光', desc: '戦いの はじめに 敵全員の 攻撃と 守りを さげ 味方全員が うける ダメージが 1/4 へる', secret: true },
+  houjou: { id: 'houjou', name: '豊穣の申し子', desc: '勝ったとき もらえる 経験値と ゴールドが 2倍 アイテムは 2.5倍 おちやすい', secret: true },
   ...elementTraits(),
 };
 
@@ -350,12 +400,12 @@ function elementTraits(): Record<string, Trait> {
   const out: Record<string, Trait> = {};
   for (const el of ['fire', 'ice', 'bolt', 'wind', 'earth', 'dark', 'heal'] as Element[]) {
     const n = ELEMENT_NAME[el];
-    out[`res_${el}`] = { id: `res_${el}`, name: `${n}耐性`, desc: `${n}の ダメージ -50%（種族の耐性と 足し算）`, res: { el, level: 'res' } };
-    out[`null_${el}`] = { id: `null_${el}`, name: `${n}無効`, desc: `${n}の ダメージ -100%（種族の耐性と 足し算）`, res: { el, level: 'null' } };
-    out[`master_${el}`] = { id: `master_${el}`, name: `${n}の使い手`, desc: `${n}の 技の 割合 ×1.3（耐性と貫通で きまった 割合に かける。吸収の 回復も ふえる）`, master: el };
-    out[`absorb_${el}`] = { id: `absorb_${el}`, name: `${n}吸収`, desc: `${n}の ダメージ -150%（ダメージを うけず 半分 HPが 回復）`, absorb: el };
-    out[`pierce_${el}`] = { id: `pierce_${el}`, name: `${n}貫通`, desc: `${n}の 技が +50%（相手の 耐性に 足す。耐性が なければ 1.5倍）`, pierce: { el, pct: 50 } };
-    out[`pierce2_${el}`] = { id: `pierce2_${el}`, name: `${n}完全貫通`, desc: `${n}の 技が +100%（相手の 耐性に 足す。耐性が なければ 2倍）`, pierce: { el, pct: 100 } };
+    out[`res_${el}`] = { id: `res_${el}`, name: `${n}耐性`, desc: `${n}の ダメージを へらす`, res: { el, level: 'res' } };
+    out[`null_${el}`] = { id: `null_${el}`, name: `${n}無効`, desc: `${n}の ダメージを うけない（${n}に 弱い 種族は 大きく へらす）`, res: { el, level: 'null' } };
+    out[`master_${el}`] = { id: `master_${el}`, name: `${n}の使い手`, desc: `${n}の 技の ダメージが 3割 ふえる`, master: el };
+    out[`absorb_${el}`] = { id: `absorb_${el}`, name: `${n}吸収`, desc: `${n}の ダメージを うけず HPが 回復する（${n}に 弱い 種族は 回復しない）`, absorb: el };
+    out[`pierce_${el}`] = { id: `pierce_${el}`, name: `${n}貫通`, desc: `${n}の 技が 相手の 耐性を つらぬく。耐性が ない 相手には もっと きく`, pierce: { el, pct: 50 } };
+    out[`pierce2_${el}`] = { id: `pierce2_${el}`, name: `${n}完全貫通`, desc: `${n}の 技が 相手の 無効も つらぬく。耐性が ない 相手には とても よく きく`, pierce: { el, pct: 100 } };
   }
   for (const st of ['poison', 'sleep', 'paralyze', 'confuse', 'seal'] as StatusId[]) {
     const n = STATUS_NAME[st];
@@ -1554,6 +1604,64 @@ export function resistOf(sp: Species): Resist {
   return r;
 }
 
+// --- 秘伝 --------------------------------------------------------------------------------------
+// Hidden skills and traits that no species learns: one comes to a monster that has the right others together
+// (one of each group of `from`, in any grown form) and has the level or the stat besides. Once a monster has it,
+// it is passed on like any other: its child asks only for the level or the stat.
+// (`lv`, `stat`: what learning it asks for, see LEARN)
+export interface Secret {
+  from: string[][];
+  lv: number;
+  stat: 'hp' | 'mp' | 'atk' | 'def' | 'agi' | 'wis';
+}
+const FIRE_ARTS = ['ember', 'hinoame', 'blaze', 'bakuen'];
+const ICE_ARTS = ['icicle', 'mizudeppou', 'arare', 'blizzard', 'tide', 'hyouga'];
+const BOLT_ARTS = ['spark', 'houden', 'thunder', 'raikou'];
+export const SECRETS: Record<string, Secret> = {
+  // 特技
+  hyouen: { from: [FIRE_ARTS, ICE_ARTS], lv: 34, stat: 'wis' },
+  raifuu: { from: [BOLT_ARTS, ['gust', 'kazeokoshi', 'storm', 'kamikaze']], lv: 38, stat: 'wis' },
+  yougan: { from: [FIRE_ARTS, ['stone', 'sunaarashi', 'landslide']], lv: 38, stat: 'wis' },
+  meian: { from: [['holy', 'kirameki', 'hikarinoame', 'shinpan'], ['shadow', 'yamigiri', 'darkwave']], lv: 40, stat: 'wis' },
+  banshou: { from: [['hadou', 'hametsu', 'mahoudan'], FIRE_ARTS, ICE_ARTS, BOLT_ARTS], lv: 45, stat: 'wis' },
+  ryuuou: { from: [['kaennoiki'], ['fubuki'], ['raiunnoiki', 'toppuu', 'yaminoiki']], lv: 42, stat: 'atk' },
+  hyourai: { from: [['hyoujin', 'koorinokiba'], ['inazumagiri', 'kaminarinokiba']], lv: 36, stat: 'atk' },
+  tenchi: { from: [['kamaitachi', 'senpuugiri'], ['quake', 'daichikudaki']], lv: 40, stat: 'atk' },
+  rengeki: { from: [['kyuusho'], ['renda', 'midaregiri']], lv: 40, stat: 'agi' },
+  setsuna: { from: [['hayategiri'], ['tsuranuki', 'kabutowari', 'zantetsu']], lv: 34, stat: 'agi' },
+  ginga: { from: [['ryuusei', 'kamaitachi'], ['midaregiri', 'renda'], ['sweep', 'mawashigeri']], lv: 42, stat: 'agi' },
+  fudou: { from: [['nokkakari'], ['harden']], lv: 34, stat: 'def' },
+  inochigui: { from: [['drain'], ['yamiuchi', 'kagenui', 'shinigami']], lv: 34, stat: 'atk' },
+  raibaku: { from: [['shibirezuki', 'kaminarinokiba'], ['mahi', 'mahigiri']], lv: 32, stat: 'agi' },
+  eimin: { from: [['spores', 'nemurigiri'], ['lullaby']], lv: 32, stat: 'wis' },
+  saiyaku: { from: [['venom', 'dokubari', 'dokunoiki'], ['ayashii', 'madoi'], ['mafuuji', 'kagenui']], lv: 36, stat: 'wis' },
+  shukufuku: { from: [['mendall', 'soyokaze'], ['kiyome'], ['mend', 'inori', 'saisei']], lv: 40, stat: 'wis' },
+  fushichou: { from: [['inochinouta'], ['mend', 'inori', 'kanzen']], lv: 36, stat: 'wis' },
+  senjin: { from: [['warcry', 'rouse'], ['guard', 'harden'], ['kousoku']], lv: 32, stat: 'wis' },
+  horobi: { from: [['yowarase', 'niramitsuke'], ['noroi'], ['moroku', 'kuzushi']], lv: 32, stat: 'wis' },
+  // 体質
+  enpyou: { from: [['res_fire', 'absorb_fire'], ['res_ice', 'absorb_ice']], lv: 30, stat: 'def' },
+  fuurai: { from: [['res_wind', 'absorb_wind'], ['res_bolt', 'absorb_bolt']], lv: 30, stat: 'def' },
+  kouan: { from: [['res_heal', 'absorb_heal'], ['res_dark', 'absorb_dark']], lv: 30, stat: 'def' },
+  nanairo: { from: [['elemGuard'], ['enpyou', 'fuurai', 'kouan', 'res_earth', 'absorb_earth']], lv: 38, stat: 'def' },
+  tensai: { from: [['absorb_fire', 'absorb_ice', 'absorb_bolt'], ['absorb_wind', 'absorb_earth', 'absorb_dark', 'absorb_heal']], lv: 42, stat: 'def' },
+  meikyou: { from: [['allRes', 'cleanse'], ['res_poison', 'res_sleep'], ['res_paralyze', 'res_confuse', 'res_seal']], lv: 32, stat: 'hp' },
+  hasha: { from: [['master_fire', 'master_ice', 'master_bolt'], ['master_wind', 'master_earth', 'master_dark', 'master_heal']], lv: 40, stat: 'wis' },
+  kanpa: { from: [['critUp'], ['armorBreak', 'giantKiller']], lv: 38, stat: 'atk' },
+  bushin: { from: [['powerUp'], ['fervor', 'berserk', 'brute']], lv: 38, stat: 'atk' },
+  madou: { from: [['magicUp'], ['mpSave', 'manaflow', 'sage']], lv: 38, stat: 'wis' },
+  gensou: { from: [['evade', 'coward'], ['quick', 'swift', 'hasty']], lv: 36, stat: 'agi' },
+  kageboushi: { from: [['double'], ['quick', 'swift']], lv: 42, stat: 'agi' },
+  fujimi: { from: [['tough'], ['regen']], lv: 38, stat: 'hp' },
+  ketsumei: { from: [['vampire'], ['adversity', 'victory', 'lifeBurn']], lv: 36, stat: 'atk' },
+  jousai: { from: [['sturdy', 'heavy'], ['mguard']], lv: 38, stat: 'def' },
+  kagami: { from: [['counter', 'thorns'], ['mreturn']], lv: 36, stat: 'def' },
+  wazawai: { from: [['venomFang'], ['paraFang', 'sleepFang', 'sealFang']], lv: 34, stat: 'atk' },
+  jibo: { from: [['healUp', 'saint'], ['healAura']], lv: 36, stat: 'wis' },
+  ikou: { from: [['intimidate'], ['guardAura', 'charisma']], lv: 38, stat: 'atk' },
+  houjou: { from: [['scholar'], ['greed', 'treasure']], lv: 30, stat: 'agi' },
+};
+
 // --- 特技・体質の 習得 ---------------------------------------------------------------------------
 // A monster carries eight skills and traits at most. Each one is learned once the monster reaches its level,
 // or sooner (from level 2) once one of its stats reaches the amount set for it. The stronger the skill, the later
@@ -1570,7 +1678,7 @@ export interface LearnReq {
   lv: number;
   stat: StatKey;
   need: number;
-  tier: number; // 1 (basic) .. 4 (the strongest)
+  tier: number; // 1 (basic) .. 4 (the strongest), 5: 秘伝
 }
 // [id, tier, level, stat]
 const LEARN_TABLE: Array<[id: string, tier: number, lv: number, stat: StatKey]> = [
@@ -1628,7 +1736,7 @@ const LEARN_TABLE: Array<[id: string, tier: number, lv: number, stat: StatKey]> 
   ['scholar', 1, 5, 'wis'], ['treasure', 1, 6, 'agi'],
 ];
 // A stronger tier asks for more of the stat than a monster good at it has at that level.
-const TIER_NEED = [1, 1, 1.08, 1.18, 1.3];
+const TIER_NEED = [1, 1, 1.08, 1.18, 1.3, 1.35];
 function tierOfLevel(lv: number): number {
   return lv >= 34 ? 4 : lv >= 22 ? 3 : lv >= 10 ? 2 : 1;
 }
@@ -1645,6 +1753,7 @@ for (const [evo, lowerOf] of [[SKILL_EVOLVE, rootSkill], [TRAIT_EVOLVE, rootTrai
     LEARN[up] = { lv, stat, tier, need: needAt(stat, lv, tier) };
   }
 }
+for (const [id, { lv, stat }] of Object.entries(SECRETS)) LEARN[id] = { lv, stat, tier: 5, need: needAt(stat, lv, 5) };
 for (const id of [...Object.keys(SKILLS), ...Object.keys(TRAITS)]) if (!LEARN[id]) throw new Error(`no learning set for ${id}`);
 
 // A skill's or trait's line: the form it grows from.

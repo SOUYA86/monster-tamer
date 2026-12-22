@@ -1,4 +1,4 @@
-import { FAMILY_RECIPES, GROWTH, KIT_MAX, LEARN, LEARN_MIN_LEVEL, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, baseOf, evolveAny, lineOf, speciesSet, variantOf, type Species, type Stats } from './data';
+import { FAMILY_RECIPES, GROWTH, KIT_MAX, LEARN, LEARN_MIN_LEVEL, SECRETS, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, baseOf, evolveAny, lineOf, speciesSet, variantOf, type Species, type Stats } from './data';
 
 // One monster: a wild one met in battle or one of the player's own.
 
@@ -26,6 +26,7 @@ export interface MonsterData {
   known?: string[]; // the skills and traits it has (eight at most), in the form it has them
   pool?: string[]; // what it can still learn
   pending?: string[]; // learned while it already had eight: waiting for the player to choose what to drop
+  arts?: string[]; // the 秘伝 that came to it (learned or given up: each comes once)
   tactic: Tactic;
   generation: number;
   bonus?: Partial<Stats>; // raised for good by the stat fruits
@@ -131,7 +132,26 @@ export function learnNew(m: MonsterData, auto = false): string[] {
     const now = known[known.length - 1];
     if (!auto) out.push(SKILLS[now] ? `${m.name}は ${SKILLS[now].name}を おぼえた！` : `${m.name}は 体質「${TRAITS[now].name}」を 身につけた！`);
   }
+  // 秘伝: only for the player's own (a wild one never finds them), one at a time.
+  const art = auto || m.pending?.length ? undefined : readyArt(m, st);
+  if (art) {
+    (m.arts ??= []).push(art);
+    out.push(`${m.name}の 中で ちからと ちからが むすびついた…！`);
+    if (known.length >= KIT_MAX) (m.pending ??= []).push(art);
+    else {
+      known.push(art);
+      out.push(SKILLS[art] ? `秘伝の技 ${SKILLS[art].name}を ひらめいた！` : `秘伝の体質「${TRAITS[art].name}」に めざめた！`);
+    }
+  }
   return out;
+}
+
+// A 秘伝 it has everything for: one of each group of what it is made of, and the level or the stat.
+function readyArt(m: MonsterData, st: Stats): string | undefined {
+  const lines = new Set(m.known!.map(lineOf));
+  return Object.keys(SECRETS)
+    .filter((id) => !lines.has(id) && !m.pool!.includes(id) && !m.arts?.includes(id) && SECRETS[id].from.every((g) => g.some((x) => lines.has(x))) && meets(m, id, st))
+    .sort((a, b) => LEARN[a].lv - LEARN[b].lv)[0];
 }
 
 // The player's choice for something waiting to be learned: drop `drop` (one it has, or `id` itself) to make room.
@@ -179,7 +199,11 @@ export function speciesOf(m: { species: string }): Species {
 // Adds experience; returns the messages for each level gained (and skills learned).
 export function gainExp(m: MonsterData, amount: number): string[] {
   const out: string[] = [];
-  if (m.level >= maxLevel(m)) return out;
+  if (m.level >= maxLevel(m)) {
+    // (fully grown, it may still find a 秘伝 in what it has learned since)
+    knownOf(m);
+    return learnNew(m);
+  }
   m.exp += amount;
   while (m.level < maxLevel(m) && m.exp >= expToNext(m.level)) {
     m.exp -= expToNext(m.level);

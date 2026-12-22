@@ -698,8 +698,8 @@ function monsterLine(m: MonsterData): string {
 function detailHtml(m: MonsterData): string {
   const sp = speciesOf(m);
   const s = statsOf(m);
-  const skills = skillsOf(m).map((id) => `<span class="sk${SKILLS[id].signature ? ' sig' : ''}">${SKILLS[id].name}</span>`).join('') || 'なし';
-  const traits = traitsOf(m).map((id) => `<span class="sk tr">${TRAITS[id].name}</span>`).join('') || 'なし';
+  const skills = skillsOf(m).map((id) => `<span class="sk${SKILLS[id].secret ? ' hi' : SKILLS[id].signature ? ' sig' : ''}">${SKILLS[id].name}</span>`).join('') || 'なし';
+  const traits = traitsOf(m).map((id) => `<span class="sk ${TRAITS[id].secret ? 'hi' : 'tr'}">${TRAITS[id].name}</span>`).join('') || 'なし';
   const count = knownOf(m).length;
   // What comes next: what it learns soonest (by level, or sooner by a stat), and what it has that grows.
   const ahead: Array<[number, string]> = [];
@@ -732,10 +732,10 @@ function detailHtml(m: MonsterData): string {
 function resistText(sp: Species): string {
   const r = resistOf(sp);
   const tags: string[] = [];
-  for (const [el, lv] of Object.entries(r.el)) tags.push(`<span class="sk rs">${elementName(el)}${lv === 'null' ? '無効-100%' : '耐性-50%'}</span>`);
+  for (const [el, lv] of Object.entries(r.el)) tags.push(`<span class="sk rs">${elementName(el)}${lv === 'null' ? '無効' : '耐性'}</span>`);
   if (r.noPoison) tags.push('<span class="sk rs">毒無効</span>');
   if (r.noSleep) tags.push('<span class="sk rs">眠り無効</span>');
-  if (r.weak) tags.push(`<span class="sk wk">${elementName(r.weak)}弱点+50%</span>`);
+  if (r.weak) tags.push(`<span class="sk wk">${elementName(r.weak)}弱点</span>`);
   return tags.join('') || 'なし';
 }
 
@@ -868,8 +868,8 @@ function compareHtml(a: MonsterData, b: MonsterData): string {
     return `<div class="cmp-head"><canvas width="96" height="136"></canvas><div><small>${tag}</small><b>${m.name}</b><span>${FAMILY_NAME[sp.family]} ★${sp.rank} <i>+${m.plus}</i></span><span>Lv${m.level} / ${maxLevel(m)}</span></div></div>`;
   };
   const row = (k: keyof typeof STAT_NAME) => `<b class="${x[k] > y[k] ? 'up' : ''}">${x[k]}</b><span>${STAT_NAME[k]}</span><b class="${y[k] > x[k] ? 'up' : ''}">${y[k]}</b>`;
-  const skills = (m: MonsterData) => `<div>${skillsOf(m).map((id) => `<span class="sk${SKILLS[id].signature ? ' sig' : ''}">${SKILLS[id].name}</span>`).join('') || 'なし'}</div>`;
-  const traits = (m: MonsterData) => `<div>${traitsOf(m).map((id) => `<span class="sk tr">${TRAITS[id].name}</span>`).join('') || 'なし'}</div>`;
+  const skills = (m: MonsterData) => `<div>${skillsOf(m).map((id) => `<span class="sk${SKILLS[id].secret ? ' hi' : SKILLS[id].signature ? ' sig' : ''}">${SKILLS[id].name}</span>`).join('') || 'なし'}</div>`;
+  const traits = (m: MonsterData) => `<div>${traitsOf(m).map((id) => `<span class="sk ${TRAITS[id].secret ? 'hi' : 'tr'}">${TRAITS[id].name}</span>`).join('') || 'なし'}</div>`;
   const res = (m: MonsterData) => `<div>${resistText(speciesOf(m))}</div>`;
   return `<div class="cmp">${head(a, '親1（血統）')}<span></span>${head(b, '親2（相手）')}
     ${(Object.keys(STAT_NAME) as Array<keyof typeof STAT_NAME>).map(row).join('')}
@@ -891,7 +891,7 @@ async function settlePending(m: MonsterData): Promise<void> {
   const name = (id: string) => (SKILLS[id] ? SKILLS[id].name : `〈${TRAITS[id].name}〉`);
   const desc = (id: string) => `${SKILLS[id] ? '[とくぎ] ' + SKILLS[id].desc : '[体質] ' + TRAITS[id].desc}`;
   for (const id of [...(m.pending ?? [])]) {
-    await say([`${m.name}は ${name(id)}を おぼえようと している。`, `しかし とくぎと体質は もう ${KIT_MAX}つ ある！`]);
+    await say([`${m.name}は ${SKILLS[id]?.secret || TRAITS[id]?.secret ? '秘伝の ' : ''}${name(id)}を おぼえようと している。`, `しかし とくぎと体質は もう ${KIT_MAX}つ ある！`]);
     for (;;) {
       const drop = await menu<string>(
         [...knownOf(m).map((k) => ({ label: name(k), value: k, hint: desc(k) })), { label: `${name(id)}（おぼえない）`, value: id, sub: 'NEW', hint: desc(id) }],

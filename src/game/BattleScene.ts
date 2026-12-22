@@ -1148,12 +1148,13 @@ export class BattleScene {
     const each = Math.max(1, Math.floor(exp / Math.max(1, alive.length)) + Math.floor(exp * 0.15));
     await say(`なかまは それぞれ ${each}ポイントの 経験値を かくとく！`);
     for (const b of alive) {
+      const lv = b.data.level;
       const lines = gainExp(b.data, each);
       if (lines.length) {
         sfx.levelup();
         this.shownHp.set(b, b.data.hp); // (filled up again)
         this.paintStatus();
-        await say([...lines, 'HPと MPが 満タンに なった！']);
+        await say(b.data.level > lv ? [...lines, 'HPと MPが 満タンに なった！'] : lines);
       }
       if (b.data.pending?.length) await onLearn?.(b.data);
     }
