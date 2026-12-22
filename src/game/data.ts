@@ -1915,6 +1915,38 @@ function dealSets(): void {
     const rest = [...got.slice(1), ...traits].sort((a, b) => LEARN[a].lv - LEARN[b].lv);
     setCache.set(sp.id, [got[0], ...rest]);
   }
+  // No species may have all a 秘伝 is made of among its own: those are for breeding to bring together. One that does
+  // gives up one part for another of the same rank (the swap that suits it best, and is not dealt too often already).
+  for (const sp of order) {
+    const p = profileOf(sp);
+    const set = setCache.get(sp.id)!;
+    for (let ways = soleWays(set); ways; ways = soleWays(set)) {
+      let best: { at: number; to: string; v: number } | undefined;
+      const skills = set.filter((id) => SKILLS[id]);
+      const fit = (id: string) => (SKILLS[id] ? skillFit(p, SKILLS[id]) : traitFit(sp, p, TRAITS[id], skills));
+      set.forEach((id, at) => {
+        if (at === 0 || (sp.variant && id === FORM_TRAIT[sp.variant]) || soleWays(set.filter((x) => x !== id)) === ways) return;
+        for (const to of SKILLS[id] ? skillIds : traitIds) {
+          if (LEARN[to].tier !== LEARN[id].tier || set.includes(to)) continue;
+          if (SKILLS[to]?.kind === 'status' && skills.some((g) => g !== id && SKILLS[g].kind === 'status')) continue;
+          const left = soleWays(set.map((x) => (x === id ? to : x)));
+          if (left >= ways) continue;
+          const load = (x: string) => (used.get(x) ?? 0) / Math.max(1, fair.get(x) ?? 1);
+          const v = -50 * left + fit(to) - fit(id) - 8 * (load(to) - load(id)) - 25 * Math.max(0, load(to) - 1.1) + (hashStr(sp.id + ':x' + to) % 1000) / 600;
+          if (!best || v > best.v) best = { at, to, v };
+        }
+      });
+      if (!best) throw new Error(`${sp.id} has all of a 秘伝`);
+      used.set(set[best.at], used.get(set[best.at])! - 1);
+      used.set(best.to, (used.get(best.to) ?? 0) + 1);
+      set[best.at] = best.to;
+    }
+    set.splice(1, set.length, ...set.slice(1).sort((a, b) => LEARN[a].lv - LEARN[b].lv));
+  }
+}
+// How many ways these alone make up a 秘伝 (0: none).
+function soleWays(ids: string[]): number {
+  return Object.values(SECRETS).reduce((n, { from }) => n + from.reduce((k, g) => k * g.filter((x) => ids.includes(x)).length, 1), 0);
 }
 
 // Everything a species learns on its own, in learning order (its first skill it is born with).
