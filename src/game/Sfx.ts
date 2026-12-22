@@ -56,6 +56,28 @@ const PIECES: Record<string, number> = {
   'boss:underforge': 33, // 灼熱の巨人
   'boss:skypalace': 13, // 竜の眠る谷
   'boss:lastthrone': 37, // 終焉の玉座
+  // (the lands added later share these pieces among them)
+  orchard: 0, 'boss:orchard': 35,
+  beach: 9, 'boss:beach': 35,
+  mansion: 16, 'boss:mansion': 7,
+  windvalley: 11, 'boss:windvalley': 36,
+  desert: 29, 'boss:desert': 30,
+  deepsea: 9, 'boss:deepsea': 35,
+  onicastle: 22, 'boss:onicastle': 22,
+  hyakki: 7, 'boss:hyakki': 7,
+  ranchback: 0, 'boss:ranchback': 34,
+  dojo: 29, 'boss:dojo': 22,
+  cradle: 3, 'boss:cradle': 34,
+  market: 16, 'boss:market': 26,
+  summit: 31, 'boss:summit': 36,
+  mushroom: 5, 'boss:mushroom': 34,
+  grotto: 21, 'boss:grotto': 35,
+  oasis: 23, 'boss:oasis': 26,
+  aurora: 8, 'boss:aurora': 20,
+  hive: 32, 'boss:hive': 33,
+  trainhall: 12, 'boss:trainhall': 20,
+  vault: 23, 'boss:vault': 26,
+  phantom: 3, 'boss:phantom': 36,
   breed: 3, // 鍾乳洞の子守歌
 };
 

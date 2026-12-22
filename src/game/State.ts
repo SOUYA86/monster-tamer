@@ -1,5 +1,5 @@
 import { type MonsterData, createMonster, expToNext, setNextUid } from './Monster';
-import { AREAS, SPECIES_BY_ID } from './data';
+import { AREAS, MAIN_AREAS, SPECIES_BY_ID } from './data';
 
 // Everything that is saved.
 export interface GameState {
@@ -17,9 +17,15 @@ export interface GameState {
   nextUid: number;
   items: Record<string, number>; // the bag
   floor?: number; // the floor of the area it is on (from 1)
-  loot?: { area: string; floors: Record<number, Loot[]>; folk?: Record<number, Folk[]> }; // what lies about, and who is met, on this outing
+  loot?: { area: string; floors: Record<number, Loot[]>; folk?: Record<number, Folk[]>; fights?: number; beaten?: boolean }; // what lies about, and who is met, on this outing
   met?: Record<string, string[]>; // the species fought in each area
   springs?: string[]; // areas whose spring (before the boss) has been reached
+  open?: string[]; // main lands open whatever is beaten (an older save's, from before lands were added between them)
+  known?: string[]; // side lands told of or found
+  joined?: string[]; // lands whose boss has joined
+  keys?: Record<string, number>; // visits left to each key's room
+  keyLv?: number; // the level the key's room it is in was made for
+  deeds?: { bred: number; star: number; bought: number; lost: number }; // what the townspeople take note of
 }
 
 // Something lying on the ground: an item, or gold.
@@ -32,7 +38,7 @@ export interface Loot {
 
 // Someone met in an area: a healer or a seller asking gold, or a tamer to spar with.
 export interface Folk {
-  kind: 'nurse' | 'peddler' | 'tamer';
+  kind: 'nurse' | 'peddler' | 'tamer' | 'talker';
   x: number;
   y: number;
   look: number; // which of the tamers' looks and names
@@ -42,6 +48,16 @@ export interface Folk {
 
 export const PARTY_MAX = 3;
 const KEY = 'monster-tamer-save-v1';
+
+// The main lands in the order they had before more were added between them.
+const OLD_LANDS = ['meadow', 'forest', 'cave', 'marsh', 'sky', 'glacier', 'ruins', 'foundry', 'nest', 'abyss', 'starfall', 'underforge', 'skypalace', 'lastthrone'];
+
+export function isOpen(st: GameState, id: string): boolean {
+  const i = MAIN_AREAS.findIndex((a) => a.id === id);
+  if (i < 0) return !!st.known?.includes(id) || st.keys?.[id] !== undefined;
+  // (whatever lies before an open land is open too)
+  return i === 0 || MAIN_AREAS.some((a, j) => j >= i && (st.open?.includes(a.id) || st.cleared.includes(a.id) || (j > 0 && st.cleared.includes(MAIN_AREAS[j - 1].id))));
+}
 
 export function newGame(starter: string): GameState {
   const first = createMonster(starter, 3);
@@ -59,6 +75,8 @@ export function newGame(starter: string): GameState {
     owned: [starter],
     nextUid: first.uid + 1,
     items: { herb: 3, feather: 1 },
+    open: [],
+    deeds: { bred: 0, star: 0, bought: 0, lost: 0 },
   };
 }
 
@@ -81,11 +99,18 @@ export function load(): GameState | null {
     }
     st.seen = [...new Set(st.seen.map(fix))];
     st.owned = [...new Set(st.owned.map(fix))];
+    st.open ??= OLD_LANDS.filter((_, i) => i === 0 || st.cleared.includes(OLD_LANDS[i - 1]));
+    // (what an older save did not count is read off the monsters themselves)
+    const own = [...st.party, ...st.ranch];
+    st.deeds ??= {
+      bred: Math.max(0, ...own.map((m) => m.generation ?? 0)), bought: 0, lost: 0,
+      star: Math.max(0, ...own.filter((m) => m.generation > 0).map((m) => SPECIES_BY_ID[m.species].rank)),
+    };
     // (an older save did not note where each was fought: what is in the book counts for the areas already open)
     if (!st.met) {
       st.met = {};
-      AREAS.forEach((a, i) => {
-        if (i > 0 && !st.cleared.includes(AREAS[i - 1].id)) return;
+      AREAS.forEach((a) => {
+        if (!isOpen(st, a.id)) return;
         const met = a.encounters.map(([id]) => id).filter((id) => st.seen.includes(id));
         if (met.length) st.met![a.id] = met;
       });

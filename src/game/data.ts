@@ -1,3 +1,4 @@
+import { AREA_DEFS } from './areas';
 // All the game's fixed data: families, skills, species, areas and breeding recipes.
 
 export type Family = 'slime' | 'beast' | 'flyer' | 'plant' | 'bug' | 'water' | 'spirit' | 'material' | 'fiend' | 'dragon';
@@ -1410,286 +1411,48 @@ export interface Area {
   ground: string; // grass color
   sky: [string, string]; // battle backdrop gradient
   seed: number;
-  gate: boolean; // has its own gate in town (the rest are reached by the 旅の扉)
   floors: number; // how many floors, the boss's own (the last, with no wild monsters) among them
   wildPlus: number; // how raised the wild monsters are (-18: x0.55 of a raised one's stats)
   hard?: boolean; // 果ての その先: beyond the last of the plain lands; the boss is there again after it is beaten
   advice?: string; // what to bring besides the level
+  part: 'near' | 'far' | 'door' | 'hard' | 'side' | 'key'; // which list in town it is on
+  kind?: 'side' | 'key'; // not one of the main lands
+  joins?: boolean; // its boss joins whoever beats it
+  again?: boolean; // the boss is there again on every visit
+  fruits?: number; // how many fruits the boss leaves (1 unless said)
+  talk?: string[]; // what a traveler met on the first floor says
+  how?: string; // side: how it was come by; key: what the key is good for
+  host?: [area: string, floor: number]; // the hidden way in
+  found?: string; // what is seen when that is found
+  need?: number; // key: sold once this many tiers of the main lands are beaten
+  price?: number; // key: times the tier reached
+  exp?: number; // how many times the experience, the gold and the chance of a scout
+  gold?: number;
+  scout?: number;
 }
 
-interface AreaDef extends Omit<Area, 'encounters' | 'gate' | 'wildPlus'> {
-  wildPlus?: number;
-  encounters: Array<[string, number]>;
-  // Rare forms of this area's own monsters that turn up now and then.
-  rare?: VariantId[];
-  // A wide draw: every form of these kinds within the ranks.
-  pool?: { variants: VariantId[]; ranks: [number, number]; weight: number };
-  gate?: boolean;
+export const AREAS: Area[] = AREA_DEFS.map(({ common, some, rare, ...d }) => ({
+  ...d,
+  wildPlus: d.wildPlus ?? -18,
+  encounters: [[common, 4], [some, 2], [rare, 1]].flatMap(([ids, w]) => ((ids as string) || '').split(' ').filter(Boolean).map((id): [string, number] => [id, w as number])),
+}));
+export const MAIN_AREAS = AREAS.filter((a) => !a.kind);
+export const areaById = (id: string): Area | undefined => AREAS.find((a) => a.id === id);
+
+// How far along a land is, by its monsters' levels (0 the first, 13 the last): what lies about and is sold goes by it.
+const TIERS = [5, 13, 20, 27, 34, 38, 42, 46, 50, 58, 64, 70, 77];
+export const tierOf = (a: Area): number => TIERS.filter((lv) => a.levels[0] >= lv).length;
+
+// A key's room is as strong as the party that enters it: the area as it is for a party of this level.
+export function areaAt(a: Area, lv?: number): Area {
+  if (a.kind !== 'key' || !lv) return a;
+  const L = Math.max(8, Math.min(90, lv));
+  const b = a.boss;
+  return {
+    ...a, levels: [Math.max(1, L - 3), L + 1], wildPlus: Math.round(Math.min(0, -18 + Math.max(0, L - 30) * 0.4)),
+    boss: { ...b, level: L + 3, plus: b.plus + Math.round(Math.max(0, L - 25) * 0.5), minionPlus: b.plus + Math.round(Math.max(0, L - 25) * 0.4), hp: Math.max(0, L - 20) * 14, minions: b.minions.map(([id]) => [id, L]) },
+  };
 }
-
-const AREA_DEFS: AreaDef[] = [
-  {
-    id: 'meadow',
-    name: 'はじまりの草原',
-    levels: [1, 5],
-    floors: 4,
-    encounters: [['purun', 5], ['chutaro', 4], ['kinokko', 3], ['kobatto', 3], ['gobuta', 2], ['hagamiuo', 1], ['watabou', 2], ['yadorigi', 2], ['mizukurage', 1], ['mochimochi', 3], ['mofuusa', 3], ['piyoko', 3], ['mozomozo', 2], ['karakasa', 1], ['ootokage', 1], ['koakuma', 1], ['shabon', 3], ['harinezu', 3], ['kotsukotsu', 2], ['donguri', 3], ['takenokon', 2], ['tentoumu', 3], ['dendenmaru', 2], ['fugupuku', 1], ['orizuru', 1], ['hitotsume', 1], ['tamagoryu', 1], ['tsubutsubu', 3], ['namake', 2], ['kuroba', 3], ['battan', 3], ['daisun', 2], ['kakashin', 2], ['hachidorin', 2], ['purinpuru', 2], ['kurumin', 3], ['kiwin', 2], ['tanpopon', 3], ['chuurin', 2], ['kyabetsun', 2], ['komawari', 2], ['tomaton', 3], ['ninjan', 2], ['chunsuke', 3], ['gaagaa', 2], ['butamaru', 2], ['inumaru', 2], ['kendaman', 2], ['ichigon', 2], ['sayamame', 2], ['hanjuku', 2], ['meruton', 2]],
-    rare: ['kira'],
-    boss: { species: 'gamaguchi', level: 7, plus: 3, name: '草原のぬし', minions: [['purun', 5], ['chutaro', 5]] },
-    terrain: 'grass',
-    ground: '#5c9a48',
-    sky: ['#8fc8f0', '#d8f0c0'],
-    seed: 11,
-  },
-  {
-    id: 'forest',
-    name: 'まよいの森',
-    levels: [5, 11],
-    floors: 5,
-    encounters: [['tsutanomi', 4], ['yoruga', 4], ['kaburi', 4], ['hanetobi', 3], ['yurari', 3], ['futago', 2], ['shimotake', 2], ['yumigobu', 2], ['dokuga', 2], ['hikarigoke', 2], ['mayoibito', 2], ['tsuchinoko', 1], ['ootokage', 2], ['haribachi', 3], ['hoohoo', 3], ['tsunoinoshi', 2], ['onibi', 2], ['karakasa', 1], ['tanukichi', 3], ['yumebaku', 2], ['hikkonuki', 2], ['himawarin', 2], ['hasunoko', 2], ['arihei', 3], ['yanmaru', 2], ['haneebi', 2], ['noppera', 2], ['ketaketa', 2], ['nekomata', 2], ['kataashi', 2], ['rousokun', 1], ['matsubokkuri', 3], ['minomushi', 3], ['kumosuke', 2], ['semimaru', 2], ['kirinbo', 1], ['toromitsu', 2], ['karasuke', 3], ['yuukarin', 2], ['hotarubi', 3], ['bunbuka', 2], ['kodama', 3], ['tongaribou', 2], ['kamereon', 2], ['nanafushin', 2], ['araima', 2], ['saruboo', 2], ['waon', 2], ['igaguri', 2], ['koorogin', 2], ['mimizun', 2], ['kakinosei', 2], ['sunekosuri', 2], ['fuefuki', 2], ['yamorin', 2], ['kawasemin', 2], ['tamamushin', 1], ['kareha', 1], ['zoumushin', 1], ['asagaon', 1]],
-    rare: ['doku', 'kaze'],
-    boss: { species: 'madoidake', level: 13, plus: 5, name: '森のまどわし', minions: [['yoruga', 11], ['tsutanomi', 11]] },
-    terrain: 'forest',
-    ground: '#3f7a3a',
-    sky: ['#3a6a50', '#a0c890'],
-    seed: 23,
-  },
-  {
-    id: 'cave',
-    name: 'ほのおの洞窟',
-    levels: [11, 19],
-    floors: 6,
-    encounters: [['bakudan', 4], ['iwao', 4], ['kagebo', 3], ['onigumo', 3], ['takarabako', 1], ['majutsushi', 2], ['kaenmushi', 2], ['honoojelly', 2], ['zenibako', 2], ['hibashira', 2], ['ryuunoko', 1], ['tsubomajin', 2], ['hasamisasori', 2], ['chouchinbi', 2], ['yoroiarma', 1], ['sabote', 2], ['magumaru', 2], ['kumagoro', 2], ['honehone', 3], ['haguruma', 3], ['rousokun', 3], ['mitsunoryu', 2], ['kibatora', 1], ['ishibane', 1], ['fukumaneki', 1], ['moguran', 3], ['yakanbo', 2], ['fuurin', 2], ['salamanda', 2], ['nurikabe', 2], ['karasuke', 1], ['jishakun', 3], ['bakezouri', 2], ['nuigurumi', 2], ['kakuzeri', 2], ['kaikomaru', 2], ['kusaitachi', 2], ['tarezeri', 2], ['amedama', 2], ['awaawa', 2], ['noronoro', 2], ['toosutan', 2], ['kokeshin', 2], ['zashikiko', 2], ['posuton', 1], ['denwan', 1], ['bikkuribako', 1], ['konaki', 1], ['sanyou', 1]],
-    rare: ['hi', 'tetsu'],
-    boss: { species: 'youganjin', level: 19, plus: 0, name: '溶岩の番人', minions: [['bakudan', 13], ['majutsushi', 13]] },
-    terrain: 'rock',
-    ground: '#6a5040',
-    sky: ['#40201a', '#c06030'],
-    seed: 37,
-  },
-  {
-    id: 'marsh',
-    name: 'しずみの沼地',
-    levels: [18, 25],
-    floors: 6,
-    encounters: [['dokunuma', 4], ['shibireunagi', 4], ['hagamiuo', 3], ['kemuridake', 3], ['yaminezumi', 3], ['bourei', 2], ['chikomori', 2], ['ueoni', 3], ['mizuchi', 2], ['takosumi', 3], ['yoroigani', 3], ['kouragame', 2], ['pakurisou', 2], ['noroibina', 2], ['fuwakumo', 2], ['dorodoro', 3], ['kaigaran', 2], ['kappappa', 3], ['yariikan', 3], ['samehada', 2], ['hikarianko', 2], ['miiran', 2], ['majorin', 2], ['oobukuro', 2], ['hasunoko', 2], ['hitoden', 3], ['unitoge', 3], ['tatsunoko', 2], ['namazun', 2], ['teruteru', 2], ['tokagehei', 2], ['uparupa', 3], ['shinjugai', 2], ['oumugain', 2], ['sangohime', 2], ['fuusenzeri', 2], ['ayatsuri', 2], ['onsen', 2], ['amenbon', 2], ['umiushin', 2], ['yadokarin', 2], ['isogin', 2], ['namakon', 2], ['rakkon', 2], ['nasubin', 2], ['erimaki', 2], ['gengorou', 1], ['kapibaran', 1], ['saginomi', 1], ['hiramen', 1], ['akaname', 1], ['azukiarai', 1]],
-    rare: ['doku', 'yami', 'yuki'],
-    boss: { species: 'yamihaku', level: 28, plus: 6, name: '沼の館のあるじ', minions: [['chikomori', 23], ['bourei', 23]] },
-    terrain: 'marsh',
-    ground: '#4a6a48',
-    sky: ['#2a3040', '#6a8070'],
-    seed: 53,
-  },
-  {
-    id: 'sky',
-    name: '雷鳴の塔',
-    levels: [26, 34],
-    floors: 7,
-    encounters: [['raichou', 2], ['karakuri', 3], ['sunadokei', 2], ['midareoni', 3], ['yoroioni', 2], ['maboroshi', 3], ['daichi', 2], ['shinobi', 3], ['kagefutaba', 2], ['hitorikabuto', 2], ['kazakiri', 3], ['madousho', 2], ['kamakirio', 2], ['gyuuma', 1], ['mitsukubi', 1], ['tenguri', 3], ['burikin', 2], ['tsunoboo', 2], ['tsubasaryu', 2], ['yoroiryu', 2], ['kuwagatan', 2], ['kabochan', 2], ['ishibane', 2], ['kibatora', 2], ['washijishi', 1], ['oumun', 3], ['dachoon', 2], ['banesura', 2], ['hasamin', 2], ['rapton', 2], ['kirinbo', 2], ['oohashi', 2], ['tokinokoe', 2], ['takoage', 3], ['puteran', 2], ['makihitsuji', 2], ['hatodokei', 2], ['hatomame', 2], ['kamomen', 2], ['nijibashi', 2], ['musasabin', 2], ['doodon', 2], ['rapparyu', 2], ['toumoron', 2], ['suikan', 2], ['irukan', 2], ['ushimoo', 2], ['shizukukan', 2], ['kasanezeri', 2]],
-    rare: ['rai', 'kaze', 'deka'],
-    boss: { species: 'kurokishi', level: 32, plus: 0, name: '塔の黒騎士', minions: [['raichou', 29], ['sunadokei', 29]] },
-    terrain: 'rock',
-    ground: '#6a6a78',
-    sky: ['#181828', '#6060a0'],
-    seed: 71,
-  },
-  // --- 旅の扉の先 ---
-  {
-    id: 'glacier',
-    name: 'ひょうけつの谷',
-    levels: [34, 40],
-    floors: 6,
-    encounters: [['hyouryu', 1], ['shimotake', 2], ['mizuchi', 2], ['daruman', 3], ['fuwakumo', 2], ['ookujira', 1], ['tsuraran', 3], ['yukizaru', 3], ['pentan', 3], ['yukiwarashi', 3], ['umibouzu', 1], ['azarashin', 3], ['manbou', 2], ['sanagin', 2], ['kameryu', 2], ['medamazeri', 2], ['stegoryu', 2], ['yukinotama', 3], ['seiuchin', 2], ['hakuchoun', 2], ['kubinagaryu', 2], ['eimanto', 2], ['yukionna', 2], ['naminoko', 2], ['nodobukuro', 2], ['kajikin', 2], ['ningyo', 2], ['manmon', 1]],
-    pool: { variants: ['yuki', 'kaze'], ranks: [2, 4], weight: 2 },
-    boss: { species: 'deka_hyouryu', level: 40, plus: 0, name: '氷河の巨竜', minions: [['yuki_iwao', 34], ['kaze_raichou', 34]] },
-    wildPlus: -12,
-    terrain: 'snow',
-    ground: '#dfe8f0',
-    sky: ['#90a8d0', '#e8f0ff'],
-    seed: 89,
-    gate: false,
-  },
-  {
-    id: 'ruins',
-    name: 'くちた神殿',
-    levels: [38, 44],
-    floors: 6,
-    encounters: [['hitorikabuto', 2], ['bourei', 2], ['kagami', 2], ['noroibina', 2], ['madousho', 2], ['kokonobi', 1], ['shinigami', 1], ['miiran', 2], ['barahime', 1], ['nijiiron', 1], ['fukumaneki', 2], ['rokurokubi', 2], ['tenbin', 2], ['orgel', 2], ['hannya', 2], ['hebionna', 2], ['yashinomi', 2], ['rakudan', 2], ['menoshouji', 2], ['ittanmomen', 2], ['haapia', 2], ['jinba', 2], ['kangarun', 2], ['painappun', 2], ['bonsai', 2], ['gakubuchi', 2], ['tenome', 2], ['uranai', 2], ['torimasuku', 2], ['souhei', 2], ['tourou', 2], ['ireko', 2], ['daikon', 2], ['arikui', 2], ['ishiatama', 2], ['kokatori', 2], ['nurari', 1], ['samurai', 1], ['hebigami', 1], ['tsurigane', 1], ['yanagi', 1], ['shikanoou', 1], ['sasakui', 1]],
-    pool: { variants: ['kira', 'yami'], ranks: [3, 5], weight: 2 },
-    boss: { species: 'yami_hitorikabuto', level: 45, plus: 20, name: '神殿の闇かぶと', minions: [['yami_bourei', 43], ['kira_majutsushi', 43]] },
-    wildPlus: -12,
-    terrain: 'ruins',
-    ground: '#8a8478',
-    sky: ['#30283a', '#a09070'],
-    seed: 97,
-    gate: false,
-  },
-  {
-    id: 'foundry',
-    name: 'はがねの工房跡',
-    levels: [42, 48],
-    floors: 6,
-    encounters: [['karakuri', 2], ['hibashira', 2], ['zenibako', 2], ['tsubomajin', 2], ['yoroiarma', 2], ['haguruma', 2], ['burikin', 3], ['tsumiking', 1], ['oomukade', 1], ['taikon', 2], ['utsubo', 2], ['zoumaru', 2], ['nenrinboku', 2], ['tsuchiryu', 2], ['hoshikuzu', 2], ['kanatoko', 3], ['dorotaaru', 2], ['tougarashin', 2], ['arijigoku', 2], ['hagetakan', 2], ['kabadon', 2], ['rabaran', 2], ['renkin', 2], ['chikuon', 2], ['maken', 2], ['hachinosu', 2], ['hashinoshita', 2], ['wanio', 2], ['kemonobito', 2], ['shiirakan', 2], ['hanehebi', 1], ['umitokage', 1]],
-    pool: { variants: ['tetsu', 'rai'], ranks: [3, 5], weight: 2 },
-    boss: { species: 'tetsu_karakuri', level: 52, plus: 14, name: '工房の守護機', minions: [['rai_zenibako', 50], ['tetsu_hibashira', 50]] },
-    wildPlus: -8,
-    terrain: 'rock',
-    ground: '#5a5a60',
-    sky: ['#202024', '#a07040'],
-    seed: 103,
-    gate: false,
-  },
-  {
-    id: 'nest',
-    name: 'りゅうのねぐら',
-    levels: [46, 52],
-    floors: 6,
-    encounters: [['ryuunoko', 2], ['mizuchi', 2], ['umihebi', 1], ['hyouryu', 1], ['mitsukubi', 2], ['gyuuma', 1], ['morinonushi', 1], ['honeryu', 1], ['tsubasaryu', 2], ['yoroiryu', 2], ['washijishi', 1], ['hitotsuoni', 1], ['tsukigarou', 1], ['kujakun', 2], ['shishiou', 1], ['tenba', 1], ['kimera', 1], ['kameryu', 1], ['tsuchiryu', 1], ['hokakeryu', 2], ['yoroisai', 1], ['haryuu', 1], ['kaminarioni', 1], ['wanyuudou', 1], ['munetataki', 1], ['mitsuashi', 1], ['oohanabira', 1], ['arinohaha', 1], ['ootsuno', 1], ['higeebiou', 1], ['kubinashi', 1], ['toudai', 1], ['sufin', 1], ['mutsuude', 1], ['moriryu', 1], ['tsukiryu', 1], ['hourin', 1]],
-    pool: { variants: ['hi', 'deka'], ranks: [3, 5], weight: 2 },
-    boss: { species: 'ouryu', level: 56, plus: 8, name: 'ねぐらの竜王', minions: [['hi_mizuchi', 52], ['deka_ryuunoko', 52]] },
-    wildPlus: -7,
-    terrain: 'forest',
-    ground: '#5a4a38',
-    sky: ['#401818', '#d08040'],
-    seed: 113,
-    gate: false,
-  },
-  {
-    id: 'abyss',
-    name: 'はての魔境',
-    levels: [50, 56],
-    floors: 7,
-    encounters: [['yaminokage', 1], ['kurokishi', 1], ['maou', 1], ['fushichou', 1], ['kokonobi', 1], ['tenryu', 1], ['shinigami', 1], ['umibouzu', 1], ['honeryu', 1], ['hitotsuoni', 1], ['oomukade', 1], ['tsukigarou', 1], ['barahime', 1], ['nijiiron', 1], ['washijishi', 1], ['tsumiking', 1], ['gashadokuro', 1], ['yuureisen', 1], ['lampmajin', 1], ['koganeou', 1], ['shachiou', 1], ['sakurabito', 1], ['kyojinzou', 1], ['tirano', 1], ['kesshouzeri', 1], ['ikkakun', 1], ['kaizokuou', 1], ['kazanryu', 1], ['haryuu', 1], ['wanyuudou', 1], ['hoshiryu', 1], ['mutsuude', 1], ['kubinashi', 1], ['tsukiryu', 1], ['munetataki', 1], ['arinohaha', 1]],
-    pool: { variants: ['hi', 'yuki', 'rai', 'doku', 'yami', 'kira', 'tetsu', 'deka', 'kaze'], ranks: [5, 5], weight: 1 },
-    boss: { species: 'hatenoou', level: 60, plus: 16, name: 'はての王', minions: [['yaminokage', 58], ['kurokishi', 58]] },
-    wildPlus: -6,
-    terrain: 'ruins',
-    ground: '#3a3048',
-    sky: ['#0a0814', '#503070'],
-    seed: 127,
-    gate: false,
-  },
-  // --- 果ての その先: for ★5 raised by breeding, with 秘伝 of their own. Their bosses can be fought again and again.
-  {
-    id: 'starfall',
-    name: 'ほしふりの高原',
-    levels: [58, 64],
-    floors: 5,
-    encounters: [['kokonobi', 2], ['tsukigarou', 2], ['tenba', 2], ['washijishi', 2], ['toudai', 2], ['nijiiron', 2], ['kesshouzeri', 2], ['tsukiryu', 2], ['mitsuashi', 2], ['sufin', 2], ['yuureisen', 2], ['hourin', 2], ['raichou', 2], ['sakurabito', 2], ['hoshiryu', 1], ['tenryu', 1], ['fushichou', 1], ['kaze_raichou', 1], ['kinpurun', 1]],
-    boss: {
-      species: 'hoshiryu', level: 66, plus: -16, name: '星喰いの竜', minions: [['tenryu', 63], ['fushichou', 63]],
-      minionPlus: -16, hp: 3500, minionHp: 900,
-      lines: ['「…星が またひとつ 落ちた。」', '「おまえたちの 光も わたしが いただこう。」'],
-      kits: [
-        ['hoshifuru', 'banshou', 'meian', 'elemGuard', 'mguard', 'sturdy', 'manaflow2', 'meikyou'],
-        ['houju', 'hyouen', 'raikou', 'absorb_fire', 'mguard', 'megumi', 'elemGuard', 'healAura'],
-        ['fushi', 'fushichou', 'megumi', 'kamaitachi', 'shinpan', 'kiyomenoame', 'healUp', 'intimidate'],
-      ],
-    },
-    wildPlus: -4,
-    terrain: 'snow',
-    ground: '#3c4470',
-    sky: ['#080824', '#4a4a90'],
-    seed: 131,
-    gate: false,
-    hard: true,
-    advice: '★5を そろえ、+15くらいまで 配合を かさねて',
-  },
-  {
-    id: 'underforge',
-    name: 'ならくの大炉',
-    levels: [64, 70],
-    floors: 5,
-    encounters: [['youganjin', 2], ['karakuri', 2], ['kyojinzou', 2], ['daichi', 2], ['yoroioni', 2], ['gyuuma', 2], ['hitotsuoni', 2], ['kaminarioni', 2], ['tsumiking', 2], ['manmon', 2], ['yoroisai', 2], ['sunadokei', 2], ['koganeou', 2], ['wanyuudou', 2], ['tetsu_karakuri', 1], ['kazanryu', 1], ['tirano', 1], ['kodairyu', 1], ['kurokishi', 1]],
-    boss: {
-      species: 'tetsu_karakuri', level: 72, plus: 3, name: '大炉の機神', minions: [['kazanryu', 69], ['kinpurun', 69]],
-      minionPlus: 2, hp: 3200, minionHp: 900,
-      lines: ['「シンニュウシャ… カクニン。」', '「ハイジョ… カイシ。」'],
-      kits: [
-        ['kishin', 'fudou', 'tenchi', 'kagami', 'jousai', 'tough2', 'null_bolt', 'meikyou'],
-        ['daifunka', 'yougan', 'adversity', 'critUp', 'null_ice', 'pierce_fire', 'tough', 'quake'],
-        ['ougon', 'raifuu', 'guard', 'makabe', 'healAura2', 'inori', 'raikou', 'guardAura'],
-      ],
-    },
-    wildPlus: -2,
-    terrain: 'rock',
-    ground: '#5a3024',
-    sky: ['#1a0404', '#c04018'],
-    seed: 137,
-    gate: false,
-    hard: true,
-    advice: '★5・+20くらい。秘伝を ひとつは ほしい',
-  },
-  {
-    id: 'skypalace',
-    name: 'てんくうの竜宮',
-    levels: [70, 77],
-    floors: 6,
-    encounters: [['hyouryu', 2], ['mitsukubi', 2], ['honeryu', 2], ['haryuu', 2], ['moriryu', 2], ['tsukiryu', 2], ['hourin', 2], ['umihebi', 2], ['tenba', 2], ['washijishi', 2], ['kimera', 2], ['shishiou', 2], ['raichou', 2], ['toudai', 2], ['ouryu', 1], ['tenryu', 1], ['kodairyu', 1], ['deka_hyouryu', 1], ['tirano', 1], ['kazanryu', 1], ['hoshiryu', 1]],
-    boss: {
-      species: 'ouryu', level: 79, plus: 22, name: '天宮の竜帝', minions: [['kodairyu', 76], ['deka_hyouryu', 76]],
-      minionPlus: 15, hp: 4800, minionHp: 1500,
-      lines: ['「よくぞ ここまで のぼってきた。」', '「竜の 頂に 立つ者の 力… その身で しるがよい！」'],
-      kits: [
-        ['ryuuouKago', 'ryuuou', 'banshou', 'hyourai', 'ikou', 'tough2', 'mguard', 'meikyou'],
-        ['taiko', 'yougan', 'zantetsu', 'pierce_fire', 'null_ice', 'tough', 'mguard', 'adversity'],
-        ['daihyoukai', 'hyourai', 'pierce_ice', 'null_fire', 'tough', 'sturdy', 'daichikudaki', 'adversity'],
-      ],
-    },
-    wildPlus: 0,
-    terrain: 'ruins',
-    ground: '#8a9ab8',
-    sky: ['#3a6ac0', '#e8f0ff'],
-    seed: 139,
-    gate: false,
-    hard: true,
-    advice: '★5・+25くらい。3体とも 秘伝を もたせて',
-  },
-  {
-    id: 'lastthrone',
-    name: 'おわりの玉座',
-    levels: [77, 85],
-    floors: 7,
-    encounters: [['shinigami', 2], ['gashadokuro', 2], ['yuureisen', 2], ['lampmajin', 2], ['barahime', 2], ['kubinashi', 2], ['mutsuude', 2], ['umibouzu', 2], ['shachiou', 2], ['kaizokuou', 2], ['oomukade', 2], ['arinohaha', 2], ['honeryu', 2], ['yamihaku', 2], ['maou', 1], ['hatenoou', 1], ['kurokishi', 1], ['yaminokage', 1], ['tirano', 1], ['kodairyu', 1], ['ouryu', 1], ['hoshiryu', 1], ['fushichou', 1]],
-    boss: {
-      species: 'maou', level: 88, plus: 3, name: '終わりの魔王', minions: [['hatenoou', 84], ['yaminokage', 84]],
-      minionPlus: 2, hp: 6200, minionHp: 2000,
-      lines: ['「すべては ここで はじまり… ここで おわる。」', '「まもの使いよ。おまえの つむいだ いのちの 重さを 見せてみよ！」'],
-      kits: [
-        ['maraiu', 'kyomu', 'banshou', 'shikkoku', 'raisoku', 'jousai', 'manaflow2', 'meikyou'],
-        ['haou', 'shikkoku', 'tenchi', 'inochigui', 'ikou', 'tough2', 'sturdy', 'critGuard'],
-        ['kyomu', 'meian', 'saiyaku', 'horobi', 'magicUp', 'mguard', 'null_heal', 'manaflow2'],
-      ],
-    },
-    wildPlus: 2,
-    terrain: 'ruins',
-    ground: '#241828',
-    sky: ['#000004', '#601830'],
-    seed: 149,
-    gate: false,
-    hard: true,
-    advice: '★5・+30くらい。秘伝を いくつも 組みあわせて',
-  },
-];
-
-export const AREAS: Area[] = AREA_DEFS.map((d) => {
-  const enc = new Map<string, number>(d.encounters);
-  for (const v of d.rare ?? []) {
-    for (const [id] of d.encounters) {
-      const f = variantOf(id, v);
-      if (f) enc.set(f.id, (enc.get(f.id) ?? 0) + 0.25);
-    }
-  }
-  if (d.pool) {
-    for (const sp of SPECIES) {
-      if (!sp.variant || !d.pool.variants.includes(sp.variant)) continue;
-      if (sp.rank < d.pool.ranks[0] || sp.rank > d.pool.ranks[1]) continue;
-      enc.set(sp.id, (enc.get(sp.id) ?? 0) + d.pool.weight * (sp.rank >= 5 ? 0.5 : 1));
-    }
-  }
-  const { rare: _r, pool: _p, ...rest } = d;
-  return { ...rest, gate: d.gate ?? true, wildPlus: d.wildPlus ?? -18, encounters: [...enc] };
-});
 
 // The wild monsters' levels on a floor: the area's range, shared out from the first floor to the one above the boss.
 export function floorLevels(a: Area, floor: number): [number, number] {

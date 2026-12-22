@@ -113,6 +113,7 @@ export class BattleScene {
 
   constructor(party: MonsterData[], foes: MonsterData[], area: Area | null, boss: boolean, bag: Bag | null = null, spar = false) {
     this.battle = new Battle(party, foes, boss, spar);
+    if (area) this.battle.boon = { exp: area.exp ?? 1, gold: area.gold ?? 1, scout: area.scout ?? 1 };
     this.area = area;
     this.bag = bag;
     for (const b of [...this.battle.allies, ...this.battle.enemies]) {

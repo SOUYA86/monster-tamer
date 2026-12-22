@@ -77,6 +77,7 @@ export class Battle {
   scouted: MonsterData | null = null;
   lure = 1; // scouting goes this many times better (the strongest of the treats thrown)
   turn = 0;
+  boon = { exp: 1, gold: 1, scout: 1 }; // (some lands give more)
 
   // (`spar`: a friendly bout with another tamer)
   constructor(party: MonsterData[], foes: MonsterData[], boss = false, readonly spar = false) {
@@ -860,7 +861,7 @@ export class Battle {
     const rank = speciesOf(target.data).rank;
     const worn = 1 - target.data.hp / target.stats.hp;
     const charm = this.alive('ally').some((b) => b.traits.has('charisma')) ? 1.3 : 1;
-    return Math.max(0.03, Math.min(0.95, (power / (target.stats.hp * 1.4)) * (0.5 + worn) / rank * Math.max(this.lure, lure) * charm));
+    return Math.max(0.03, Math.min(0.95, (power / (target.stats.hp * 1.4)) * (0.5 + worn) / rank * Math.max(this.lure, lure) * charm * this.boon.scout));
   }
   // How it takes to the party: a rough idea of the chance.
   scoutMood(target: Battler, lure = 1): string {
@@ -906,8 +907,8 @@ export class Battle {
       gold += Math.floor((3 + e.data.level * 2) * (0.5 + r * 0.5));
     }
     const any = (id: string) => this.allies.some((b) => b.traits.has(id));
-    gold = Math.floor(gold * (any('houjou') ? 2 : any('greed2') ? 1.5 : any('greed') ? 1.2 : 1));
-    exp = Math.floor(exp * (any('houjou') ? 2 : any('scholar2') ? 1.5 : any('scholar') ? 1.2 : 1));
+    gold = Math.floor(gold * this.boon.gold * (any('houjou') ? 2 : any('greed2') ? 1.5 : any('greed') ? 1.2 : 1));
+    exp = Math.floor(exp * this.boon.exp * (any('houjou') ? 2 : any('scholar2') ? 1.5 : any('scholar') ? 1.2 : 1));
     return { exp, gold };
   }
   // 宝さがし・宝の目: how much likelier a drop is.
