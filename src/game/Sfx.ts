@@ -55,7 +55,9 @@ export function music(what: string): void {
   wanted = what;
   const n = PIECES[what] ?? PIECES.town;
   sound.musicBack();
-  sound.setTrial(n);
+  // Every piece opens with eight bars without its tune, about as long as a whole fight: in battle only the last two.
+  const fight = what === 'battle' || what.startsWith('boss:');
+  sound.setTrial(n, fight ? 2 : undefined);
 }
 
 export function setMuted(m: boolean): void {
