@@ -9,7 +9,7 @@ const VAR = Object.fromEntries(VARIANTS.map((v) => [v.id, v]));
 const no = new Map(SPECIES.map((sp, i) => [sp.id, i + 1]));
 
 type Kind = Skill['kind'] | 'trait' | 'resist' | 'cost' | 'secret';
-const KIND: Record<Kind, string> = { physical: '体技', magic: '呪文', heal: '回復', cure: '治療', buff: '補助', debuff: '弱体', status: '状態', revive: '蘇生', mpdrain: 'MP吸収', trait: '体質', resist: '耐性', cost: '代償', secret: '秘伝' };
+const KIND: Record<Kind, string> = { physical: '体技', magic: '呪文', heal: '回復', cure: '治療', buff: '補助', debuff: '弱体', status: '状態', revive: '蘇生', mpdrain: 'MP吸収', field: '探索', trait: '体質', resist: '耐性', cost: '代償', secret: '秘伝' };
 const TARGET: Record<Skill['target'], string> = { enemy: '敵ひとり', enemies: '敵全体', ally: '味方ひとり', allies: '味方全員', self: '自分' };
 const EL = ELEMENT_NAME;
 const EL_CLS: Record<Element, string> = { none: '', fire: 'fire', ice: 'ice', bolt: 'bolt', wind: 'wind', earth: 'earth', dark: 'dark', heal: 'holy' };
@@ -68,6 +68,7 @@ function power(e: Entry): string {
     case 'cure': return '毒・眠り・まひ・こんらん・ふうじを なおす';
     case 'debuff': return s.buffs ? '攻撃・守り・素早さが さがる（3ターン）' : s.buff === 'atk' ? '攻撃が さがる（3ターン）' : s.buff === 'agi' ? '素早さが さがる（3ターン）' : '守りが さがる（3ターン）';
     case 'magic': return `威力 ${s.power}${s.breath ? '（こうげきの 力で ふえる）' : ''}`;
+    case 'field': return 'たたかいの 外で「とくぎ」から つかう';
     case 'mpdrain': return `MPを ${s.power}ほど すいとる（賢さで ふえる）`;
     case 'heal': return s.power >= 9999 ? 'HPを ぜんぶ 回復' : `回復量 ${s.power}（賢さで ふえる）`;
     case 'status': return s.sure ? 'かならず きまる（無効の 相手は のぞく）' : `基本の成功率 ${Math.round(s.power * 100)}%（賢さの差で 変わる）`;

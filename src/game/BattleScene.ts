@@ -1,6 +1,7 @@
 import { Battle, type Action, type Battler, type Hit, type Opening, type Outcome, type Step } from './Battle';
 import { ITEMS, ITEM_ORDER } from './items';
 import { SKILLS, type Area, type Family, type Species } from './data';
+import { boonAt } from './Outing';
 import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, maxLevel, skillsOf, speciesOf } from './Monster';
 import { bulk, getSprite, warm } from '../engine/Sprite';
 import { hideMessage, menu, say, type MenuItem } from './Ui';
@@ -111,9 +112,11 @@ export class BattleScene {
   private startTime = performance.now();
   private entered = new Set<string>(); // the one-time effects of each wild one's entrance already played
 
-  constructor(party: MonsterData[], foes: MonsterData[], area: Area | null, boss: boolean, bag: Bag | null = null, spar = false) {
+  sand?: { left: number; turn: number }; // a key's room: the sand there was, and what a turn takes
+
+  constructor(party: MonsterData[], foes: MonsterData[], area: Area | null, boss: boolean, bag: Bag | null = null, spar = false, floor = 1) {
     this.battle = new Battle(party, foes, boss, spar);
-    if (area) this.battle.boon = { exp: area.exp ?? 1, gold: area.gold ?? 1, scout: area.scout ?? 1 };
+    if (area) this.battle.boon = boonAt(area, floor);
     this.area = area;
     this.bag = bag;
     for (const b of [...this.battle.allies, ...this.battle.enemies]) {
@@ -220,6 +223,15 @@ export class BattleScene {
       ctx.fillStyle = this.flashColor;
       ctx.fillRect(0, 0, W, H);
       ctx.globalAlpha = 1;
+    }
+    if (this.sand) {
+      const left = Math.max(0, Math.ceil(this.sand.left - this.battle.turn * this.sand.turn));
+      ctx.font = '16px "DotGothic16", monospace';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(W - 128, H * 0.36, 120, 26);
+      ctx.fillStyle = left < 100 ? '#ff8060' : '#f0d890';
+      ctx.fillText(`のこり砂 ${left}`, W - 16, H * 0.36 + 19);
     }
     // battle start: bars wipe open
     const intro = (time - this.startTime) / 450;
@@ -1025,7 +1037,7 @@ export class BattleScene {
       }
       const skills = skillsOf(b.data).map((id) => SKILLS[id]);
       const fallen = this.battle.allies.filter((a) => a.data.hp <= 0);
-      const sk = await menu(skills.map((s) => ({ label: s.name, value: s, sub: `${this.battle.cost(b, s)}`, disabled: this.battle.cost(b, s) > b.data.mp || (s.kind === 'revive' && !fallen.length), hint: s.desc })), { title: 'とくぎ (消費MP)', className: 'side wide' });
+      const sk = await menu(skills.map((s) => ({ label: s.name, value: s, sub: `${this.battle.cost(b, s)}`, disabled: this.battle.cost(b, s) > b.data.mp || s.kind === 'field' || (s.kind === 'revive' && !fallen.length), hint: s.desc })), { title: 'とくぎ (消費MP)', className: 'side wide' });
       if (!sk) { i--; continue; }
       let target: Battler | null | undefined;
       if (sk.kind === 'revive') target = await menu(fallen.map((a) => ({ label: a.data.name, value: a, sub: 'たおれた' })), { title: sk.name, className: 'side' });

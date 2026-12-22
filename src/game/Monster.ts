@@ -199,9 +199,29 @@ export function wildOne(area: Area, id: string, level: number): MonsterData {
   const vet = area.vets.includes(id);
   const m = createMonster(id, level, area.wildPlus + (vet ? VET_PLUS[SPECIES_BY_ID[id].rank] ?? 0 : 0));
   if (vet) m.name = `つわもの${m.name}`;
+  if (area.kind === 'key') shell(m);
   return m;
 }
 const VET_PLUS = [0, 30, 18, 8];
+
+// The monsters of a key's room take long to bring down: more HP but little MP, and most are proof against blows or against spells
+// (always the same way for a species, and told by the name).
+const SHELLS: Array<[name: string, traits: string[]]> = [
+  ['いわはだ', ['sturdy2', 'critGuard', 'bulwark']],
+  ['まよけ', ['mguard2', 'elemGuard', 'allRes']],
+  ['', []],
+];
+function shell(m: MonsterData): void {
+  let h = 7;
+  for (const c of m.species) h = (h * 31 + c.charCodeAt(0)) % 9973;
+  const [name, traits] = SHELLS[[0, 1, 0, 1, 2][h % 5]];
+  m.name = name + m.name;
+  // (what strikes with HP or defense would be deadly from one with so much of them)
+  m.known = [...knownOf(m).filter((id) => id !== 'lastWill' && !SKILLS[id]?.selfDestruct && !SKILLS[id]?.useDef && !traits.some((t) => lineOf(t) === lineOf(id))), ...traits];
+  const s = statsOf(m);
+  m.bonus = { hp: Math.round(s.hp * 3), mp: -Math.round(s.mp * 0.75), atk: -Math.round(s.atk * 0.3), wis: -Math.round(s.wis * 0.3), def: name === 'いわはだ' ? Math.round(s.def * 0.7) : 0 };
+  healFull(m);
+}
 
 export function bossTeam(area: Area): MonsterData[] {
   const b = area.boss;

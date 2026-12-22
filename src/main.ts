@@ -1,4 +1,5 @@
 import './style.css';
+import { AURA_NAME, CALL_SAND, GRAIN_SAND, SAND, boonAt, meetRate, stepSand, turnSand, walkSpeed } from './game/Outing';
 import { AREAS, MAIN_AREAS, areaAt, areaById, tierOf, ELEMENT_NAME, FAMILY_NAME, KIT_MAX, LEARN, SKILLS, SKILL_EVOLVE, SPECIES, STAT_NAME, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, evolveAny, floorLevels, resistOf, type Area, type Element, type Family, type Species } from './game/data';
 import { ITEMS, ITEM_ORDER, peddlerStock, rollDrop, rollPrize, shopStock, type Ware } from './game/items';
 import {
@@ -261,16 +262,61 @@ const partyLevel = () => Math.round(st.party.reduce((n, m) => n + m.level, 0) / 
 // How many tiers of the main lands are beaten (the shop and the keys go by it).
 const reached = () => Math.max(0, ...MAIN_AREAS.filter((a) => st.cleared.includes(a.id)).map((a) => tierOf(a) + 1));
 
-// How many wild fights there are to be had on one visit to a key's room.
-const KEY_FIGHTS = 15;
+// --- the sand of a key's room (Outing.ts) ---
+const sandLeft = () => (map?.area?.kind === 'key' && !town ? st.loot?.sand : undefined);
+function useSand(n: number): void {
+  if (sandLeft() !== undefined) st.loot!.sand = Math.max(0, st.loot!.sand! - n);
+}
+// The sand run out: out of the room, with all that was won in it.
+async function timeUp(): Promise<void> {
+  if (scene !== 'field' || (sandLeft() ?? 1) > 0) return;
+  busy = true;
+  sfx.warp();
+  await say(['砂時計の 砂が すべて おちた…！', '（てに入れた ものは そのまま 町へ もどされる）']);
+  hideMessage();
+  await travel('town');
+}
+
+// What the things for the road do; false: no use here.
+async function road(does: 'call' | 'lure' | 'hush' | 'haste' | 'sand', steps: number): Promise<boolean> {
+  if (town) { await say('ここでは つかえない。'); return false; }
+  const wild = map.floor < map.area!.floors;
+  if (does === 'sand') {
+    if (sandLeft() === undefined) { await say('かぎの ダンジョンの 中でしか つかえない。'); return false; }
+    if (st.loot!.grain) { await say('この たんさくでは もう つかった。'); return false; }
+    st.loot!.grain = true;
+    st.loot!.sand! += GRAIN_SAND;
+  } else if (does === 'call') {
+    if (!wild) { await say('ここには ぬしの ほかに まものの 気配が ない。'); return false; }
+  } else {
+    const a = (st.auras ??= {});
+    if (does === 'lure') delete a.hush;
+    if (does === 'hush') delete a.lure;
+    a[does] = Math.max(a[does] ?? 0, steps);
+  }
+  return true;
+}
+const ROAD_SAID = {
+  call: 'まものを よびよせた！', lure: 'まものが よってくる 気配がする…！', hush: 'パーティの 気配が うすくなった。',
+  haste: '足どりが かるくなった！', sand: '砂時計の 砂が ふえた！',
+};
+// A monster called up on the spot.
+async function callWild(): Promise<void> {
+  useSand(CALL_SAND);
+  hideMessage();
+  stepsSinceFight = 0;
+  await wildBattle(map.area!);
+  await timeUp();
+}
 
 const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] } as const;
 let lastDir: keyof typeof DIRS | null = null;
 
 function updateField(dt: number): void {
   if (player.t < 1) {
-    player.t = Math.min(1, player.t + dt / 170);
-    for (const f of followers) f.t = Math.min(1, f.t + dt / 170);
+    const pace = (dt / 170) * walkSpeed(st.party, st.auras ?? {});
+    player.t = Math.min(1, player.t + pace);
+    for (const f of followers) f.t = Math.min(1, f.t + pace);
     if (player.t >= 1) void arrive();
     return;
   }
@@ -317,6 +363,13 @@ function updateField(dt: number): void {
 async function arrive(): Promise<void> {
   st.x = player.x;
   st.y = player.y;
+  const auras = (st.auras ??= {});
+  useSand(stepSand(st.party, auras));
+  const over: string[] = [];
+  const meet = meetRate(st.party, auras, map.tiles[player.y][player.x] === ',', stepsSinceFight + 1);
+  for (const k of ['lure', 'hush', 'haste'] as const) if (auras[k] && --auras[k]! <= 0) { delete auras[k]; over.push(AURA_NAME[k]); }
+  if (over.length) void say(`${over.join('と ')}の 効きめが きれた。`, { auto: 900 });
+  if (sandLeft() === 0) return timeUp();
   const tile = map.tiles[player.y][player.x];
   if (tile === 'E') {
     await travel('town');
@@ -333,14 +386,10 @@ async function arrive(): Promise<void> {
   }
   if (map.area && map.floor < map.area.floors) {
     stepsSinceFight++;
-    const rate = tile === ',' ? 0.1 : 0.045;
-    if (stepsSinceFight > 5 && Math.random() < rate && !(map.area.kind === 'key' && (st.loot?.fights ?? 0) >= KEY_FIGHTS)) {
+    if (Math.random() < meet) {
+      stepsSinceFight = 0;
       await wildBattle(map.area);
-      if (map.area?.kind === 'key' && st.loot && scene === 'field') {
-        st.loot.fights = (st.loot.fights ?? 0) + 1;
-        save(st);
-        if (st.loot.fights === KEY_FIGHTS) await say('まものの 気配が すっかり きえた…（のこりは ぬしだけだ）');
-      }
+      await timeUp();
     }
   }
 }
@@ -375,6 +424,7 @@ async function travel(place: string, floor = 1, back = false): Promise<void> {
     // Back in town, everyone is rested.
     rested = st.party.some((m) => m.hp < statsOf(m).hp || m.mp < statsOf(m).mp);
     for (const m of [...st.party, ...st.ranch]) healFull(m);
+    delete st.auras;
     openTown();
   } else {
     let area = areaById(place)!;
@@ -385,7 +435,10 @@ async function travel(place: string, floor = 1, back = false): Promise<void> {
       st.keys![area.id]--;
     }
     area = areaAt(area, st.keyLv);
-    if (anew) st.loot = scatterLoot(area); // (setting out anew)
+    if (anew) {
+      st.loot = scatterLoot(area); // (setting out anew)
+      if (area.kind === 'key') st.loot.sand = SAND;
+    }
     const m = areaMap(area, st, floor);
     const at = back ? m.end : m.start;
     leaveTown();
@@ -435,6 +488,7 @@ async function interact(): Promise<void> {
     hideMessage();
     busy = false;
   }
+  await timeUp();
 }
 
 // The hidden way into another land: found by looking into the right tree or rock.
@@ -548,6 +602,7 @@ function areaDetail(box: HTMLElement, land: Area): void {
   box.innerHTML = `<div class="det-head"><b>${a.name}</b><span>${state}</span></div>
     <div class="area-facts"><span>推奨レベル</span><b class="lv">Lv${a.levels[0]}〜${a.boss.level}</b>
     ${a.how ? `<span>${a.kind === 'key' ? 'ごほうび' : 'ばしょ'}</span><b>${a.how}</b>` : ''}
+    ${a.kind === 'key' ? `<span>きまり</span><b>砂時計の 砂（${SAND}）が おちきるまで。1歩ごとと 戦いの 1ターンごとに へる</b>` : ''}
     ${a.advice ? `<span>そなえ</span><b>${a.advice}</b>` : ''}
     <span>いまの なかま</span><b>へいきん Lv${partyLevel()}</b>
     <span>ひろさ</span><b>${a.floors}層（${a.floors}層めに ぬし）</b>
@@ -732,7 +787,7 @@ function shopRows(): TownRow[] {
         label: `${a.name}の かぎ`, key: `k${a.id}`, sub: `${price}G`, disabled: price > st.gold, act: () => buyKey(a, price),
         detail: (box: HTMLElement) => {
           box.innerHTML = `<div class="det-head"><b>${a.name}の かぎ</b></div><div class="area-facts"><span>ねだん</span><b class="lv">${price} G</b><span>いま</span><b>のこり ${st.keys?.[a.id] ?? 0}回</b><span>ごほうび</span><b>${a.how}</b></div>
-            <div class="det-desc">1本で 3回 入れる 特別な ダンジョン。1回に たたかえるのは 野生 ${KEY_FIGHTS}戦と ぬし。中の まものは パーティの へいきんレベルに 合わせて 強くなる。</div>`;
+            <div class="det-desc">1本で 3回 入れる 特別な ダンジョン。砂時計の 砂（${SAND}）が おちきるまで いられる。砂は 1歩ごとと 戦いの 1ターンごとに へり、メニューや 会話では へらない。下の 階ほど ごほうびが 多い。中の まものは パーティの レベルに 合わせて 強くなり、打撃に 強い「いわはだ」や 呪文に 強い「まよけ」が いる。</div>`;
         },
       };
     }),
@@ -813,16 +868,17 @@ async function trade(who: string, greeting: string, wares: () => Ware[], onRare?
 }
 
 // Skills that are of use outside a battle: healing and reviving. (Statuses do not outlast a battle, so curing them is not.)
-const fieldSkills = (m: MonsterData) => skillsOf(m).map((id) => SKILLS[id]).filter((s) => s.kind === 'heal' || s.kind === 'revive');
+const fieldSkills = (m: MonsterData) => skillsOf(m).map((id) => SKILLS[id]).filter((s) => s.kind === 'heal' || s.kind === 'revive' || s.kind === 'field');
 
-async function fieldSkill(): Promise<void> {
+// (true: it called up a battle, so the menu closes)
+async function fieldSkill(): Promise<boolean> {
   if (!st.party.some((m) => fieldSkills(m).length)) {
-    await say('いま つかえる とくぎを おぼえている なかまが いない。（HPの 回復と 生きかえらせる とくぎが つかえる）');
-    return;
+    await say('いま つかえる とくぎを おぼえている なかまが いない。（HPの 回復・生きかえり・探索の とくぎが つかえる）');
+    return false;
   }
   for (;;) {
     const user = await pickMonster(st.party, 'だれの とくぎ？', (m) => (m.hp <= 0 ? 'たおれた' : `MP${m.mp}/${statsOf(m).mp}`), (m) => m.hp <= 0 || !fieldSkills(m).length);
-    if (!user) return;
+    if (!user) return false;
     let start = 0;
     for (;;) {
       // (the battle's own rules, so a skill heals as much and costs as much as it does there)
@@ -832,11 +888,20 @@ async function fieldSkill(): Promise<void> {
       const fits = (id: string) => (SKILLS[id].kind === 'revive' ? b.allies.filter((a) => a.data.hp <= 0) : SKILLS[id].target === 'self' ? [me].filter(hurt) : b.allies.filter(hurt));
       const list = fieldSkills(user);
       const sk = await menu(list.map((s) => {
-        const why = b.cost(me, s) > user.mp ? '（MPが たりない）' : fits(s.id).length ? '' : s.kind === 'revive' ? '（たおれた なかまは いない）' : '（きずついた なかまは いない）';
+        const why = b.cost(me, s) > user.mp ? '（MPが たりない）' : s.kind === 'field' ? (town ? '（町では つかえない）' : '') : fits(s.id).length ? '' : s.kind === 'revive' ? '（たおれた なかまは いない）' : '（きずついた なかまは いない）';
         return { label: s.name, value: s, sub: `${b.cost(me, s)}`, disabled: !!why, hint: s.desc + why };
       }), { title: `${user.name}  MP${user.mp}/${statsOf(user).mp}`, className: 'wide', start });
       if (!sk) break;
       start = list.indexOf(sk);
+      if (sk.kind === 'field') {
+        if (!(await road(sk.field!, sk.power))) continue;
+        user.mp -= b.cost(me, sk);
+        sfx.sparkle();
+        await say([`${user.name}は ${sk.name}を つかった！`, ROAD_SAID[sk.field!]]);
+        if (sk.field !== 'call') continue;
+        await callWild();
+        return true;
+      }
       let target: Battler | undefined;
       if (sk.target === 'ally') {
         const ok = fits(sk.id);
@@ -870,6 +935,15 @@ async function bag(): Promise<boolean> {
       busy = false;
       await travel('town');
       busy = true;
+      return true;
+    }
+    if (e.kind === 'road') {
+      if (!(await road(e.does, e.steps))) continue;
+      takeItem(st, id);
+      sfx.sparkle();
+      await say([`${it.name}を つかった！`, ROAD_SAID[e.does]]);
+      if (e.does !== 'call') continue;
+      await callWild();
       return true;
     }
     const m = await pickMonster(st.party, `${it.name}を だれに？`, undefined, (x) => (e.kind === 'revive' ? x.hp > 0 : x.hp <= 0));
@@ -1183,7 +1257,7 @@ async function fieldMenu(): Promise<void> {
         if (!m) continue;
         await pickTactic(m);
       }
-      if (c === 'skill') await fieldSkill();
+      if (c === 'skill' && (await fieldSkill())) break;
       if (c === 'book') await showBook();
       if (c === 'items' && (await bag())) break;
       if (c === 'save') {
@@ -1277,9 +1351,13 @@ async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intr
     busy = false;
     return 'none';
   }
-  battle = new BattleScene(st.party, foes, area, boss, { items: st.items, take: (id) => takeItem(st, id) }, spar);
+  battle = new BattleScene(st.party, foes, area, boss, { items: st.items, take: (id) => takeItem(st, id) }, spar, map.floor);
+  const sand = sandLeft();
+  const each = turnSand(st.party);
+  if (sand !== undefined) battle.sand = { left: sand, turn: each };
   scene = 'battle';
   const outcome = await battle.run(intro);
+  useSand(battle.battle.turn * each);
   if (outcome === 'win') {
     await battle.rewards((g) => (st.gold += g), settlePending, st.ranch);
     const drops: string[] = [];
@@ -1315,7 +1393,7 @@ async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intr
     const m = battle.joinedMonster!;
     sfx.join();
     if (await confirm(`${m.name}を なかまに しますか？`)) {
-      const fresh = createMonster(m.species, m.level, area?.vets.includes(m.species) && !spar ? 5 : Math.max(0, m.plus));
+      const fresh = createMonster(m.species, m.level, area?.vets.includes(m.species) && !spar ? 5 : area?.kind === 'key' ? 0 : Math.max(0, m.plus));
       const where = addMonster(st, fresh);
       await say(`${fresh.name}が なかまに くわわった！${where === 'ranch' ? '（牧場へ おくられた）' : ''}`);
     } else {
@@ -1479,10 +1557,25 @@ function drawField(time: number): void {
   ctx.font = '16px "DotGothic16", monospace';
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  const hud = `${map.area!.name} ${floorName(map.area!, map.floor)}  ${st.gold}G`;
+  const on = (['lure', 'hush', 'haste'] as const).filter((k) => st.auras?.[k]).map((k) => `${AURA_NAME[k]}${st.auras![k]}歩`).join(' ');
+  const hud = `${map.area!.name} ${floorName(map.area!, map.floor)}  ${st.gold}G${on ? `  ${on}` : ''}`;
   ctx.fillRect(hudX, 8, Math.max(220, ctx.measureText(hud).width + 16), 28);
   ctx.fillStyle = '#fff';
   ctx.fillText(hud, hudX + 8, 28);
+  const sand = sandLeft();
+  if (sand !== undefined) {
+    const low = sand < 100;
+    const b = boonAt(map.area!, map.floor);
+    const gain = b.exp > 1 ? `経験値${+b.exp.toFixed(1)}倍` : b.gold > 1 ? `ゴールド${+b.gold.toFixed(1)}倍` : `スカウト${+b.scout.toFixed(1)}倍`;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(hudX, 40, 290, 28);
+    ctx.fillStyle = '#5a4a20';
+    ctx.fillRect(hudX + 100, 50, 60, 8);
+    ctx.fillStyle = low ? '#ff8060' : '#f0d890';
+    ctx.fillRect(hudX + 100, 50, 60 * Math.min(1, sand / SAND), 8);
+    ctx.fillText(`砂 ${Math.ceil(sand)}`, hudX + 8, 60);
+    ctx.fillText(gain, hudX + 168, 60);
+  }
 }
 
 const TITLE_CAST = [['blob', '#4f9be8'], ['goblin', '#6aa050'], ['ghost', '#c8d0e8'], ['mushroom', '#d06048'], ['bat', '#6e5a9a'], ['golem', '#8a8070']] as const;

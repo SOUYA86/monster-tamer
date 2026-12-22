@@ -1,4 +1,5 @@
 import { type MonsterData, createMonster, expToNext, setNextUid } from './Monster';
+import type { Auras } from './Outing';
 import { AREAS, MAIN_AREAS, SPECIES_BY_ID } from './data';
 
 // Everything that is saved.
@@ -17,7 +18,8 @@ export interface GameState {
   nextUid: number;
   items: Record<string, number>; // the bag
   floor?: number; // the floor of the area it is on (from 1)
-  loot?: { area: string; floors: Record<number, Loot[]>; folk?: Record<number, Folk[]>; fights?: number; beaten?: boolean }; // what lies about, and who is met, on this outing
+  loot?: { area: string; floors: Record<number, Loot[]>; folk?: Record<number, Folk[]>; sand?: number; grain?: boolean; beaten?: boolean }; // what lies about, and who is met, on this outing
+  auras?: Auras; // what is at work on the party, for so many more steps
   met?: Record<string, string[]>; // the species fought in each area
   springs?: string[]; // areas whose spring (before the boss) has been reached
   open?: string[]; // main lands open whatever is beaten (an older save's, from before lands were added between them)
@@ -116,6 +118,12 @@ export function load(): GameState | null {
       });
     }
     for (const id in st.met) st.met[id] = [...new Set(st.met[id].map(fix))];
+    // (a key's room from before the hourglass, now laid out anew: back in town, with the visit given back)
+    if (st.loot && st.loot.sand === undefined && AREAS.some((a) => a.id === st.place && a.kind === 'key')) {
+      (st.keys ??= {})[st.place] = (st.keys[st.place] ?? 0) + 1;
+      st.place = 'town';
+      delete st.loot;
+    }
     setNextUid(st.nextUid);
     return st;
   } catch {

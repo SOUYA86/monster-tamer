@@ -8,6 +8,7 @@ export type ItemEffect =
   | { kind: 'cure'; status: StatusId | 'all' }
   | { kind: 'revive'; ratio: number }
   | { kind: 'return' } // back to town from an area
+  | { kind: 'road'; does: 'call' | 'lure' | 'hush' | 'haste' | 'sand'; steps: number } // on the field: see Outing.ts
   | { kind: 'escape' } // leave a battle for sure
   | { kind: 'lure'; rate: number; color: string } // scouting goes this many times better for the rest of the battle (color: of the thing thrown)
   | { kind: 'fruit'; stat: keyof Stats; amount: number };
@@ -33,6 +34,11 @@ export const ITEMS: Record<string, Item> = {
   panacea: { id: 'panacea', name: 'まんのうぐすり', price: 40, desc: '毒・眠り・まひ・こんらん・ふうじを ぜんぶ なおす', field: false, battle: true, target: 'ally', effect: { kind: 'cure', status: 'all' } },
   shard: { id: 'shard', name: 'いのちのかけら', price: 160, desc: '力つきた なかまを HP半分で 生きかえらせる', field: true, battle: true, target: 'ally', effect: { kind: 'revive', ratio: 0.5 } },
   feather: { id: 'feather', name: 'かえりのはね', price: 25, desc: 'フィールドから 町へ もどる', field: true, battle: false, target: 'none', effect: { kind: 'return' } },
+  whistle: { id: 'whistle', name: 'よびこのふえ', price: 40, desc: 'その場に まものを よびよせて すぐに たたかう', field: true, battle: false, target: 'none', effect: { kind: 'road', does: 'call', steps: 0 } },
+  lurebag: { id: 'lurebag', name: 'においぶくろ', price: 60, desc: '100歩の あいだ まものに 3倍 出会いやすくなる', field: true, battle: false, target: 'none', effect: { kind: 'road', does: 'lure', steps: 100 } },
+  hushbag: { id: 'hushbag', name: 'けはいけしの粉', price: 60, desc: '100歩の あいだ まものに 出会わなくなる', field: true, battle: false, target: 'none', effect: { kind: 'road', does: 'hush', steps: 100 } },
+  hastedust: { id: 'hastedust', name: 'はやあしの粉', price: 80, desc: '150歩の あいだ 歩く 速さが 1.6倍になる', field: true, battle: false, target: 'none', effect: { kind: 'road', does: 'haste', steps: 150 } },
+  timesand: { id: 'timesand', name: '時の砂', price: 800, desc: 'かぎの ダンジョンの 砂時計に 砂を 120 たす（1回の たんさくで 1度だけ）', field: true, battle: false, target: 'none', effect: { kind: 'road', does: 'sand', steps: 0 } },
   smoke: { id: 'smoke', name: 'けむりだま', price: 30, desc: 'たたかいから かならず にげる（ぬしには きかない）', field: false, battle: true, target: 'none', effect: { kind: 'escape' } },
   treat: { id: 'treat', name: 'まねきのおかし', price: 60, desc: 'この たたかいの あいだ スカウトが せいこうしやすい（2.2倍）', field: false, battle: true, target: 'none', effect: { kind: 'lure', rate: 2.2, color: '#ff7aa8' } },
   feast: { id: 'feast', name: 'とっておきのごちそう', price: 200, desc: 'この たたかいの あいだ スカウトが とても せいこうしやすい（3.5倍）', field: false, battle: true, target: 'none', effect: { kind: 'lure', rate: 3.5, color: '#e07830' } },
@@ -51,9 +57,9 @@ export const ITEM_MAX = 99;
 // What the shop has, by how many area bosses are down.
 export function shopStock(cleared: number): string[] {
   const list = ['herb', 'antidote', 'bell', 'feather'];
-  if (cleared >= 1) list.push('smoke', 'treat', 'bigherb', 'panacea');
+  if (cleared >= 1) list.push('smoke', 'treat', 'bigherb', 'panacea', 'whistle', 'lurebag', 'hushbag', 'hastedust');
   if (cleared >= 2) list.push('ether');
-  if (cleared >= 3) list.push('shard', 'feast');
+  if (cleared >= 3) list.push('shard', 'feast', 'timesand');
   if (cleared >= 5) list.push('lifewater');
   if (cleared >= 6) list.push('nectar');
   return list;
