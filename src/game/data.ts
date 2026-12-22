@@ -1917,7 +1917,9 @@ function dealSets(): void {
   }
   // No species may have all a 秘伝 is made of among its own: those are for breeding to bring together. One that does
   // gives up one part for another of the same rank (the swap that suits it best, and is not dealt too often already).
+  // The ★5 are the exception: those few may come to one by themselves.
   for (const sp of order) {
+    if (sp.rank >= 5) continue;
     const p = profileOf(sp);
     const set = setCache.get(sp.id)!;
     for (let ways = soleWays(set); ways; ways = soleWays(set)) {
