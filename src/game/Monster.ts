@@ -1,4 +1,4 @@
-import { FAMILY_RECIPES, GROWTH, KIT_MAX, LEARN, LEARN_MIN_LEVEL, SECRETS, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, baseOf, evolveAny, lineOf, speciesSet, variantOf, type Species, type Stats } from './data';
+import { FAMILY_RECIPES, GROWTH, KIT_MAX, LEARN, LEARN_MIN_LEVEL, SECRETS, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, baseOf, evolveAny, lineOf, speciesSet, variantOf, type Area, type Species, type Stats } from './data';
 
 // One monster: a wild one met in battle or one of the player's own.
 
@@ -190,6 +190,23 @@ export function createMonster(speciesId: string, level: number, plus = 0): Monst
   m.hp = st.hp;
   m.mp = st.mp;
   return m;
+}
+
+// An area's boss (first) and its followers.
+export function bossTeam(area: Area): MonsterData[] {
+  const b = area.boss;
+  const team = [createMonster(b.species, b.level, b.plus), ...b.minions.map(([id, lv]) => createMonster(id, lv, b.minionPlus ?? 0))];
+  team[0].name = b.name;
+  team.forEach((m, i) => {
+    const kit = b.kits?.[i];
+    if (!kit) return;
+    m.known = [...kit];
+    m.pool = [];
+    m.tactic = 'attack';
+    m.bonus = { hp: (i ? b.minionHp : b.hp) ?? 0 };
+    healFull(m);
+  });
+  return team;
 }
 
 export function speciesOf(m: { species: string }): Species {

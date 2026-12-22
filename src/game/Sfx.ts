@@ -48,6 +48,14 @@ const PIECES: Record<string, number> = {
   'boss:nest': 13, // 竜の眠る谷
   'boss:abyss': 37, // 終焉の玉座
   'boss:sky': 36, // 雷霆の翼
+  starfall: 31, // 砕けた砂時計
+  underforge: 32, // 鎖の労働歌
+  skypalace: 23, // 黄金の寺院
+  lastthrone: 14, // 帰らぬ者への鎮魂歌
+  'boss:starfall': 26, // 炎の踊り子
+  'boss:underforge': 33, // 灼熱の巨人
+  'boss:skypalace': 13, // 竜の眠る谷
+  'boss:lastthrone': 37, // 終焉の玉座
   breed: 3, // 鍾乳洞の子守歌
 };
 

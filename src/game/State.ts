@@ -1,5 +1,5 @@
 import { type MonsterData, createMonster, expToNext, setNextUid } from './Monster';
-import { SPECIES_BY_ID } from './data';
+import { AREAS, SPECIES_BY_ID } from './data';
 
 // Everything that is saved.
 export interface GameState {
@@ -18,6 +18,7 @@ export interface GameState {
   items: Record<string, number>; // the bag
   floor?: number; // the floor of the area it is on (from 1)
   loot?: { area: string; floors: Record<number, Loot[]>; folk?: Record<number, Folk[]> }; // what lies about, and who is met, on this outing
+  met?: Record<string, string[]>; // the species fought in each area
   springs?: string[]; // areas whose spring (before the boss) has been reached
 }
 
@@ -80,6 +81,16 @@ export function load(): GameState | null {
     }
     st.seen = [...new Set(st.seen.map(fix))];
     st.owned = [...new Set(st.owned.map(fix))];
+    // (an older save did not note where each was fought: what is in the book counts for the areas already open)
+    if (!st.met) {
+      st.met = {};
+      AREAS.forEach((a, i) => {
+        if (i > 0 && !st.cleared.includes(AREAS[i - 1].id)) return;
+        const met = a.encounters.map(([id]) => id).filter((id) => st.seen.includes(id));
+        if (met.length) st.met![a.id] = met;
+      });
+    }
+    for (const id in st.met) st.met[id] = [...new Set(st.met[id].map(fix))];
     setNextUid(st.nextUid);
     return st;
   } catch {
