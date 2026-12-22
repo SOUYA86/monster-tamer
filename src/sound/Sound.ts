@@ -1543,6 +1543,7 @@ export class Sound {
   private bossFight = false;
   // A new piece on trial plays instead of either (see setTrial).
   private trial: number | null = null;
+  private introBars = BARS_PER_SECTION;
   private musicStep = 0;
   private musicNextTime = 0;
   // Bumped whenever the track changes, so the old scheduler loop stops itself.
@@ -1696,6 +1697,15 @@ export class Sound {
     if (sec === 0 || sec === 2) this.musicStep = (start + (sec + 1) * BARS_PER_SECTION) * steps;
   }
 
+  // (at a bar line: over the bars of the intro that are left out, see setTrial)
+  private skipIntro(track: Track): void {
+    const steps = stepsOf(track);
+    if (this.musicStep % steps !== 0) return;
+    const bar = (this.musicStep / steps) % (4 * BARS_PER_SECTION);
+    const from = BARS_PER_SECTION - this.introBars;
+    if (bar < from) this.musicStep += (from - bar) * steps;
+  }
+
   // --- the jingles ---------------------------------------------------------------------------------
 
   // Between the tracks and the music bus: held down under a jingle, silent after the hero's fall (musicBack).
@@ -1798,9 +1808,11 @@ export class Sound {
   }
 
   // Plays the `n`th new piece on trial (TracksNew.ts, from 0) whatever the floor, or (null) goes back to the floor's.
-  setTrial(n: number | null): void {
+  // `introBars`: only the last so many bars of its eight-bar intro are played, at the start and each time round.
+  setTrial(n: number | null, introBars = BARS_PER_SECTION): void {
     const index = n === null ? null : FIRST_NEW_TRACK + n;
     if (index === this.trial) return;
+    this.introBars = introBars;
     this.trial = index;
     if (this.ctx) this.startTrack(index ?? (this.bossFight ? this.bossTrackNow() : this.wantedTrack), true);
   }
@@ -2078,6 +2090,7 @@ export class Sound {
     // own clock (not setTimeout's), so the tempo doesn't drift from timer jitter.
     while (this.musicNextTime < ctx.currentTime + 0.25) {
       if (rage) this.rageForm(track);
+      this.skipIntro(track);
       this.scheduleStep(track, this.musicStep, this.musicNextTime, stepSeconds);
       this.musicNextTime += stepSeconds;
       this.musicStep++;
