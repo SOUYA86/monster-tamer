@@ -20,10 +20,20 @@ export interface MenuOpts {
   onMove?: (index: number) => void;
 }
 
-type KeyHandler = (key: 'up' | 'down' | 'left' | 'right' | 'ok' | 'back') => void;
+export type UiKey = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back';
+type KeyHandler = (key: UiKey) => void;
 
 const root = () => document.getElementById('ui')!;
 const handlers: KeyHandler[] = [];
+
+// Gives the keys to `h` whenever no window over it wants them; returns how to let go.
+export function holdKeys(h: KeyHandler): () => void {
+  handlers.push(h);
+  return () => {
+    const i = handlers.indexOf(h);
+    if (i >= 0) handlers.splice(i, 1);
+  };
+}
 
 export function uiBusy(): boolean {
   return handlers.length > 0;

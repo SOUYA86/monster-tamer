@@ -1399,7 +1399,13 @@ export interface Area {
   name: string;
   levels: [number, number];
   encounters: Array<[species: string, weight: number]>;
-  boss: { species: string; level: number; plus: number; name: string; minions: Array<[string, number]> };
+  boss: {
+    species: string; level: number; plus: number; name: string; minions: Array<[string, number]>;
+    // The hard lands' bosses: what the boss and each follower has (boss first), how raised the followers are, and how
+    // much more HP they have than one the player raised.
+    kits?: string[][]; minionPlus?: number; hp?: number; minionHp?: number;
+    lines?: string[]; // what it says before the fight
+  };
   terrain: Terrain;
   ground: string; // grass color
   sky: [string, string]; // battle backdrop gradient
@@ -1407,6 +1413,8 @@ export interface Area {
   gate: boolean; // has its own gate in town (the rest are reached by the 旅の扉)
   floors: number; // how many floors, the boss's own (the last, with no wild monsters) among them
   wildPlus: number; // how raised the wild monsters are (-18: x0.55 of a raised one's stats)
+  hard?: boolean; // 果ての その先: beyond the last of the plain lands; the boss is there again after it is beaten
+  advice?: string; // what to bring besides the level
 }
 
 interface AreaDef extends Omit<Area, 'encounters' | 'gate' | 'wildPlus'> {
@@ -1560,6 +1568,107 @@ const AREA_DEFS: AreaDef[] = [
     sky: ['#0a0814', '#503070'],
     seed: 127,
     gate: false,
+  },
+  // --- 果ての その先: for ★5 raised by breeding, with 秘伝 of their own. Their bosses can be fought again and again.
+  {
+    id: 'starfall',
+    name: 'ほしふりの高原',
+    levels: [58, 64],
+    floors: 5,
+    encounters: [['kokonobi', 2], ['tsukigarou', 2], ['tenba', 2], ['washijishi', 2], ['toudai', 2], ['nijiiron', 2], ['kesshouzeri', 2], ['tsukiryu', 2], ['mitsuashi', 2], ['sufin', 2], ['yuureisen', 2], ['hourin', 2], ['raichou', 2], ['sakurabito', 2], ['hoshiryu', 1], ['tenryu', 1], ['fushichou', 1], ['kaze_raichou', 1], ['kinpurun', 1]],
+    boss: {
+      species: 'hoshiryu', level: 66, plus: -16, name: '星喰いの竜', minions: [['tenryu', 63], ['fushichou', 63]],
+      minionPlus: -16, hp: 3500, minionHp: 900,
+      lines: ['「…星が またひとつ 落ちた。」', '「おまえたちの 光も わたしが いただこう。」'],
+      kits: [
+        ['hoshifuru', 'banshou', 'meian', 'elemGuard', 'mguard', 'sturdy', 'manaflow2', 'meikyou'],
+        ['houju', 'hyouen', 'raikou', 'absorb_fire', 'mguard', 'megumi', 'elemGuard', 'healAura'],
+        ['fushi', 'fushichou', 'megumi', 'kamaitachi', 'shinpan', 'kiyomenoame', 'healUp', 'intimidate'],
+      ],
+    },
+    wildPlus: -4,
+    terrain: 'snow',
+    ground: '#3c4470',
+    sky: ['#080824', '#4a4a90'],
+    seed: 131,
+    gate: false,
+    hard: true,
+    advice: '★5を そろえ、+15くらいまで 配合を かさねて',
+  },
+  {
+    id: 'underforge',
+    name: 'ならくの大炉',
+    levels: [64, 70],
+    floors: 5,
+    encounters: [['youganjin', 2], ['karakuri', 2], ['kyojinzou', 2], ['daichi', 2], ['yoroioni', 2], ['gyuuma', 2], ['hitotsuoni', 2], ['kaminarioni', 2], ['tsumiking', 2], ['manmon', 2], ['yoroisai', 2], ['sunadokei', 2], ['koganeou', 2], ['wanyuudou', 2], ['tetsu_karakuri', 1], ['kazanryu', 1], ['tirano', 1], ['kodairyu', 1], ['kurokishi', 1]],
+    boss: {
+      species: 'tetsu_karakuri', level: 72, plus: 3, name: '大炉の機神', minions: [['kazanryu', 69], ['kinpurun', 69]],
+      minionPlus: 2, hp: 3200, minionHp: 900,
+      lines: ['「シンニュウシャ… カクニン。」', '「ハイジョ… カイシ。」'],
+      kits: [
+        ['kishin', 'fudou', 'tenchi', 'kagami', 'jousai', 'tough2', 'null_bolt', 'meikyou'],
+        ['daifunka', 'yougan', 'adversity', 'critUp', 'null_ice', 'pierce_fire', 'tough', 'quake'],
+        ['ougon', 'raifuu', 'guard', 'makabe', 'healAura2', 'inori', 'raikou', 'guardAura'],
+      ],
+    },
+    wildPlus: -2,
+    terrain: 'rock',
+    ground: '#5a3024',
+    sky: ['#1a0404', '#c04018'],
+    seed: 137,
+    gate: false,
+    hard: true,
+    advice: '★5・+20くらい。秘伝を ひとつは ほしい',
+  },
+  {
+    id: 'skypalace',
+    name: 'てんくうの竜宮',
+    levels: [70, 77],
+    floors: 6,
+    encounters: [['hyouryu', 2], ['mitsukubi', 2], ['honeryu', 2], ['haryuu', 2], ['moriryu', 2], ['tsukiryu', 2], ['hourin', 2], ['umihebi', 2], ['tenba', 2], ['washijishi', 2], ['kimera', 2], ['shishiou', 2], ['raichou', 2], ['toudai', 2], ['ouryu', 1], ['tenryu', 1], ['kodairyu', 1], ['deka_hyouryu', 1], ['tirano', 1], ['kazanryu', 1], ['hoshiryu', 1]],
+    boss: {
+      species: 'ouryu', level: 79, plus: 22, name: '天宮の竜帝', minions: [['kodairyu', 76], ['deka_hyouryu', 76]],
+      minionPlus: 15, hp: 4800, minionHp: 1500,
+      lines: ['「よくぞ ここまで のぼってきた。」', '「竜の 頂に 立つ者の 力… その身で しるがよい！」'],
+      kits: [
+        ['ryuuouKago', 'ryuuou', 'banshou', 'hyourai', 'ikou', 'tough2', 'mguard', 'meikyou'],
+        ['taiko', 'yougan', 'zantetsu', 'pierce_fire', 'null_ice', 'tough', 'mguard', 'adversity'],
+        ['daihyoukai', 'hyourai', 'pierce_ice', 'null_fire', 'tough', 'sturdy', 'daichikudaki', 'adversity'],
+      ],
+    },
+    wildPlus: 0,
+    terrain: 'ruins',
+    ground: '#8a9ab8',
+    sky: ['#3a6ac0', '#e8f0ff'],
+    seed: 139,
+    gate: false,
+    hard: true,
+    advice: '★5・+25くらい。3体とも 秘伝を もたせて',
+  },
+  {
+    id: 'lastthrone',
+    name: 'おわりの玉座',
+    levels: [77, 85],
+    floors: 7,
+    encounters: [['shinigami', 2], ['gashadokuro', 2], ['yuureisen', 2], ['lampmajin', 2], ['barahime', 2], ['kubinashi', 2], ['mutsuude', 2], ['umibouzu', 2], ['shachiou', 2], ['kaizokuou', 2], ['oomukade', 2], ['arinohaha', 2], ['honeryu', 2], ['yamihaku', 2], ['maou', 1], ['hatenoou', 1], ['kurokishi', 1], ['yaminokage', 1], ['tirano', 1], ['kodairyu', 1], ['ouryu', 1], ['hoshiryu', 1], ['fushichou', 1]],
+    boss: {
+      species: 'maou', level: 88, plus: 3, name: '終わりの魔王', minions: [['hatenoou', 84], ['yaminokage', 84]],
+      minionPlus: 2, hp: 6200, minionHp: 2000,
+      lines: ['「すべては ここで はじまり… ここで おわる。」', '「まもの使いよ。おまえの つむいだ いのちの 重さを 見せてみよ！」'],
+      kits: [
+        ['maraiu', 'kyomu', 'banshou', 'shikkoku', 'raisoku', 'jousai', 'manaflow2', 'meikyou'],
+        ['haou', 'shikkoku', 'tenchi', 'inochigui', 'ikou', 'tough2', 'sturdy', 'critGuard'],
+        ['kyomu', 'meian', 'saiyaku', 'horobi', 'magicUp', 'mguard', 'null_heal', 'manaflow2'],
+      ],
+    },
+    wildPlus: 2,
+    terrain: 'ruins',
+    ground: '#241828',
+    sky: ['#000004', '#601830'],
+    seed: 149,
+    gate: false,
+    hard: true,
+    advice: '★5・+30くらい。秘伝を いくつも 組みあわせて',
   },
 ];
 

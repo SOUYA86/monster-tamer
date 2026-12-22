@@ -17,7 +17,7 @@ export const VIEW_H = 11;
 type Tile = '.' | ',' | '=' | '*' | 'T' | '~' | 'E' | '>' | '<';
 const SOLID = new Set<Tile>(['T', '~']);
 
-export type ObjKind = 'gate' | 'healer' | 'ranch' | 'breeder' | 'boss' | 'sign' | 'shop' | 'portal' | 'spring' | 'item' | 'nurse' | 'peddler' | 'tamer';
+export type ObjKind = 'boss' | 'spring' | 'item' | 'nurse' | 'peddler' | 'tamer';
 export interface FieldObj {
   kind: ObjKind;
   x: number;
@@ -39,7 +39,7 @@ export interface FieldMap {
   tiles: Tile[][];
   objs: FieldObj[];
   area: Area | null;
-  floor: number; // 0 in town
+  floor: number; // from 1
   start: { x: number; y: number };
   end: { x: number; y: number }; // beside the stairs on (where you come out when climbing back)
 }
@@ -75,46 +75,6 @@ function noise(x: number, y: number, seed: number): number {
   const u = sm(fx);
   const v = sm(fy);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-
-export function townMap(st: GameState): FieldMap {
-  const w = 21;
-  const h = 15;
-  const tiles: Tile[][] = [];
-  for (let y = 0; y < h; y++) {
-    const row: Tile[] = [];
-    for (let x = 0; x < w; x++) {
-      const edge = x === 0 || y === 0 || x === w - 1 || y === h - 1;
-      row.push(edge ? 'T' : hash2(x, y, 5) < 0.08 ? '*' : '.');
-    }
-    tiles.push(row);
-  }
-  // A pond on the left.
-  for (let y = 9; y <= 12; y++) for (let x = 1; x <= 4; x++) if ((x - 2.5) ** 2 / 4 + (y - 10.5) ** 2 / 3 < 1) tiles[y][x] = '~';
-  const objs: FieldObj[] = [
-    { kind: 'gate', x: 4, y: 2, area: 'meadow', label: AREAS[0].name },
-    { kind: 'gate', x: 10, y: 1, area: 'forest', label: AREAS[1].name },
-    { kind: 'gate', x: 16, y: 2, area: 'cave', label: AREAS[2].name },
-    { kind: 'gate', x: 18, y: 11, area: 'marsh', label: AREAS[3].name },
-    { kind: 'gate', x: 13, y: 12, area: 'sky', label: AREAS[4].name },
-    { kind: 'healer', x: 12, y: 6, model: 'priest', color: '#e8e0d0', label: 'いやしの神官' },
-    { kind: 'ranch', x: 4, y: 7, model: 'smith', color: '#7a6040', label: '牧場番' },
-    { kind: 'breeder', x: 16, y: 7, model: 'seer', color: '#6a4aa0', label: '配合師' },
-    { kind: 'shop', x: 7, y: 6, model: 'gambler', color: '#b05a30', label: '道具屋' },
-    { kind: 'portal', x: 6, y: 12, label: '旅の扉' },
-  ];
-  const path = (x0: number, y0: number, x1: number, y1: number) => {
-    let x = x0;
-    let y = y0;
-    while (y !== y1) { tiles[y][x] = '='; y += Math.sign(y1 - y); }
-    while (x !== x1) { tiles[y][x] = '='; x += Math.sign(x1 - x); }
-    tiles[y][x] = '=';
-  };
-  for (const o of objs) path(10, 10, o.x, o.y + 1);
-  path(10, 10, 10, 13);
-  // The gates of areas not yet open are shown sealed.
-  void st;
-  return { id: 'town', w, h, tiles, objs, area: null, floor: 0, start: { x: 10, y: 10 }, end: { x: 10, y: 10 } };
 }
 
 // --- an area's floors -----------------------------------------------------------------
@@ -314,7 +274,7 @@ function tamerTeam(area: Area, floor: number): NonNullable<Folk['team']> {
   const [, hi] = floorLevels(area, floor);
   // (a wild one is at -18; farther on, tamers have bred theirs for generations, as the player will have)
   const tier = AREAS.indexOf(area);
-  const plus = tier < 3 ? -4 : (tier - 2) * 5;
+  const plus = tier < 3 ? -4 : Math.min(area.hard ? tier * 2 + 2 : 99, (tier - 2) * 5);
   const pool = area.encounters.map(([id, w]) => [id, w * SPECIES_BY_ID[id].rank] as const);
   const total = pool.reduce((n, [, w]) => n + w, 0);
   return [0, 1, 2].map((i) => {
@@ -358,7 +318,7 @@ export function areaMap(area: Area, st: Pick<GameState, 'cleared' | 'loot'>, flo
   const objs: FieldObj[] = [];
   if (floor >= area.floors) {
     objs.push({ kind: 'spring', ...SPRING, label: 'いやしの泉' });
-    if (!st.cleared.includes(area.id)) {
+    if (area.hard || !st.cleared.includes(area.id)) {
       const sp = speciesOf({ species: area.boss.species });
       objs.push({ kind: 'boss', ...THRONE, model: sp.model, color: sp.color, tints: sp.tints, fx: sp.variant, label: area.boss.name, area: area.id });
     } else openWayHome(p.tiles);

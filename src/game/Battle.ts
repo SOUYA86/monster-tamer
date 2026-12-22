@@ -113,7 +113,7 @@ export class Battle {
   choose(b: Battler): Action {
     const foes = this.alive(b.side === 'ally' ? 'enemy' : 'ally');
     const friends = this.alive(b.side);
-    const tactic = b.side === 'ally' ? b.data.tactic : 'free';
+    const tactic = b.data.tactic; // (a wild one's is 'free'; the hard lands' bosses go for the attack)
     const usable = b.seal > 0 ? [] : skillsOf(b.data).map((id) => SKILLS[id]).filter((sk) => this.cost(b, sk) <= b.data.mp);
     const weakest = friends.reduce((w, f) => (f.data.hp / f.stats.hp < w.data.hp / w.stats.hp ? f : w), friends[0]);
     const hurt = weakest && weakest.data.hp / weakest.stats.hp < (tactic === 'heal' ? 0.6 : 0.35);
