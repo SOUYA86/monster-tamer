@@ -199,11 +199,14 @@ export function bossTeam(area: Area): MonsterData[] {
   team[0].name = b.name;
   team.forEach((m, i) => {
     const kit = b.kits?.[i];
-    if (!kit) return;
-    m.known = [...kit];
-    m.pool = [];
-    m.tactic = 'attack';
-    m.bonus = { hp: (i ? b.minionHp : b.hp) ?? 0 };
+    const hp = (i ? b.minionHp : b.hp) ?? 0;
+    if (!kit && !hp) return;
+    if (kit) {
+      m.known = [...kit];
+      m.pool = [];
+      m.tactic = 'attack';
+    }
+    m.bonus = { hp };
     healFull(m);
   });
   return team;

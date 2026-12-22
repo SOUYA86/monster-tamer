@@ -1,13 +1,13 @@
 import './style.css';
-import { AREAS, ELEMENT_NAME, FAMILY_NAME, KIT_MAX, LEARN, SKILLS, SKILL_EVOLVE, SPECIES, STAT_NAME, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, evolveAny, floorLevels, resistOf, type Area, type Element, type Family, type Species } from './game/data';
+import { AREAS, MAIN_AREAS, areaAt, areaById, tierOf, ELEMENT_NAME, FAMILY_NAME, KIT_MAX, LEARN, SKILLS, SKILL_EVOLVE, SPECIES, STAT_NAME, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, evolveAny, floorLevels, resistOf, type Area, type Element, type Family, type Species } from './game/data';
 import { ITEMS, ITEM_ORDER, peddlerStock, rollDrop, rollPrize, shopStock, type Ware } from './game/items';
 import {
   BREED_LEVEL, type MonsterData, TACTIC_NAME, bossTeam, breed, breedChoices, breedResult,
   createMonster, expToNext, healFull, knownOf, learnNew, maxLevel, poolOf, settleLearn, skillsOf, speciesOf, statsOf, traitsOf,
 } from './game/Monster';
-import { PARTY_MAX, type GameState, addItem, addMonster, hasSave, load, newGame, save, takeItem } from './game/State';
+import { PARTY_MAX, type GameState, addItem, isOpen, addMonster, hasSave, load, newGame, save, takeItem } from './game/State';
 import {
-  type FieldMap, type FieldObj, TILE, VIEW_H, VIEW_W, type Walker, areaMap, drawAmbient, drawFigure, drawGround, drawLoot, drawSpring, drawTall, drawTile, isSolid, objAt, openWayHome, scatterLoot, tamerName,
+  type FieldMap, type FieldObj, TILE, VIEW_H, VIEW_W, type Walker, areaMap, drawAmbient, drawFigure, drawGround, drawLoot, drawSecret, drawSpring, bossThere, drawTall, drawTile, isSolid, objAt, openWayHome, scatterLoot, tamerName,
   walkerPos,
 } from './game/Field';
 import { Battle, type Battler } from './game/Battle';
@@ -257,14 +257,12 @@ function syncFollowers(): void {
   }
 }
 
-function areaById(id: string): Area | undefined {
-  return AREAS.find((a) => a.id === id);
-}
+const partyLevel = () => Math.round(st.party.reduce((n, m) => n + m.level, 0) / Math.max(1, st.party.length));
+// How many tiers of the main lands are beaten (the shop and the keys go by it).
+const reached = () => Math.max(0, ...MAIN_AREAS.filter((a) => st.cleared.includes(a.id)).map((a) => tierOf(a) + 1));
 
-function gateOpen(areaId: string): boolean {
-  const i = AREAS.findIndex((a) => a.id === areaId);
-  return i <= 0 || st.cleared.includes(AREAS[i - 1].id);
-}
+// How many wild fights there are to be had on one visit to a key's room.
+const KEY_FIGHTS = 15;
 
 const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] } as const;
 let lastDir: keyof typeof DIRS | null = null;
@@ -336,7 +334,14 @@ async function arrive(): Promise<void> {
   if (map.area && map.floor < map.area.floors) {
     stepsSinceFight++;
     const rate = tile === ',' ? 0.1 : 0.045;
-    if (stepsSinceFight > 5 && Math.random() < rate) await wildBattle(map.area);
+    if (stepsSinceFight > 5 && Math.random() < rate && !(map.area.kind === 'key' && (st.loot?.fights ?? 0) >= KEY_FIGHTS)) {
+      await wildBattle(map.area);
+      if (map.area?.kind === 'key' && st.loot && scene === 'field') {
+        st.loot.fights = (st.loot.fights ?? 0) + 1;
+        save(st);
+        if (st.loot.fights === KEY_FIGHTS) await say('まものの 気配が すっかり きえた…（のこりは ぬしだけだ）');
+      }
+    }
   }
 }
 
@@ -372,19 +377,29 @@ async function travel(place: string, floor = 1, back = false): Promise<void> {
     for (const m of [...st.party, ...st.ranch]) healFull(m);
     openTown();
   } else {
-    const area = areaById(place)!;
-    if (town || st.loot?.area !== area.id) st.loot = scatterLoot(area); // (setting out anew)
+    let area = areaById(place)!;
+    const anew = !!town || st.loot?.area !== area.id;
+    // (a key's room is made for the party as it enters; each time costs one of the visits)
+    if (area.kind === 'key' && anew) {
+      st.keyLv = partyLevel();
+      st.keys![area.id]--;
+    }
+    area = areaAt(area, st.keyLv);
+    if (anew) st.loot = scatterLoot(area); // (setting out anew)
     const m = areaMap(area, st, floor);
     const at = back ? m.end : m.start;
     leaveTown();
     enterMap(m, at.x, at.y);
-    if (floor >= area.floors && !st.springs?.includes(area.id)) st.springs = [...(st.springs ?? []), area.id];
+    if (floor >= area.floors && area.kind !== 'key' && !st.springs?.includes(area.id)) st.springs = [...(st.springs ?? []), area.id];
     save(st);
   }
   await fadeTo(0);
   busy = false;
   if (!town && map.area) void say(`― ${map.area.name} ${floorName(map.area, map.floor)} ―`, { auto: 1200 });
-  else if (rested) void say('町に もどって HPと MPが すっかり かいふくした！', { auto: 1000 });
+  else {
+    if (rested) await say('町に もどって HPと MPが すっかり かいふくした！', { auto: 1000 });
+    town?.greet();
+  }
 }
 
 async function fadeTo(target: number): Promise<void> {
@@ -408,16 +423,33 @@ async function interact(): Promise<void> {
   if (!o) return;
   busy = true;
   try {
-    if (o.kind === 'boss') await bossBattle(o);
+    if (o.kind === 'boss') await bossBattle();
     else if (o.kind === 'item') await pickUp(o);
     else if (o.kind === 'spring') await spring();
     else if (o.kind === 'nurse') await nurse();
     else if (o.kind === 'peddler') await peddler(o);
     else if (o.kind === 'tamer') await tamer(o);
+    else if (o.kind === 'talker') await say(map.area!.talk ?? ['旅の人「よい 旅を。」']);
+    else if (o.kind === 'secret') await secretWay(o);
   } finally {
     hideMessage();
     busy = false;
   }
+}
+
+// The hidden way into another land: found by looking into the right tree or rock.
+async function secretWay(o: FieldObj): Promise<void> {
+  const a = areaById(o.area!)!;
+  if (!st.known?.includes(a.id)) {
+    sfx.sparkle();
+    st.known = [...(st.known ?? []), a.id];
+    o.label = a.name;
+    save(st);
+    await say(['…？ なにか ある。', a.found!, `「${a.name}」への 入口を 見つけた！（町の「ダンジョン」からも 行けるように なった）`]);
+  }
+  if (!(await confirm(`${a.name}へ 入りますか？（Lv${a.levels[0]}〜。いまの たんさくは ここまでに なる）`))) return;
+  hideMessage();
+  await travel(a.id);
 }
 
 async function spring(): Promise<void> {
@@ -438,13 +470,25 @@ function openTown(): void {
   music('town');
   for (const m of st.party) { const sp = speciesOf(m); warm(sp.model, sp.color, { dx: 1, dy: 1 }, sp.tints, sp.variant); }
   town = new TownView([
-    { id: 'dungeon', label: 'ダンジョン', keeper: '門番', model: 'traveler', color: '#3a6ab0', say: () => '「どこへ 行くんだい？ しっかり じゅんびを してからな。」', rows: dungeonRows, start: dungeonStart },
-    { id: 'ranch', label: '牧場', keeper: '牧場番', model: 'smith', color: '#7a6040', say: () => '「おう、なかまの 入れかえかい？ 牧場の まものは わしが あずかっとるぞ。」', rows: ranchRows },
-    { id: 'breed', label: '配合', keeper: '配合師', model: 'seer', color: '#6a4aa0', say: breedSay, rows: breedRows },
-    { id: 'shop', label: 'お店', keeper: '道具屋', model: 'gambler', color: '#b05a30', say: () => '「いらっしゃい！ 旅の おともに どうぐは いかが？」', rows: shopRows },
+    { id: 'dungeon', label: 'ダンジョン', keeper: '門番', model: 'traveler', color: '#3a6ab0', say: () => '「どこへ 行くんだい？ しっかり じゅんびを してからな。」', rows: dungeonRows, start: dungeonStart, news: newsOf('dojo', () => st.deeds!.lost >= 3, ['門番「なんど やられても 立ちあがって くるとは… 見上げた 根性だ！」', '「おまえのような やつに ぴったりの 道場が ある。話は とおしておくぞ。」']) },
+    { id: 'ranch', label: '牧場', keeper: '牧場番', model: 'smith', color: '#7a6040', say: () => '「おう、なかまの 入れかえかい？ 牧場の まものは わしが あずかっとるぞ。」', rows: ranchRows, news: newsOf('ranchback', () => st.party.length + st.ranch.length >= 20, ['牧場番「おう！ まものが 20匹とは にぎやかに なったなあ！」', '「じつは 町の うらに もうひとつ 放牧地が あってな。暴れんぼう ぞろいだが… 見てくるか？」']) },
+    { id: 'breed', label: '配合', keeper: '配合師', model: 'seer', color: '#6a4aa0', say: breedSay, rows: breedRows, news: () => breedNews1() ?? breedNews2() },
+    { id: 'shop', label: 'お店', keeper: '道具屋', model: 'gambler', color: '#b05a30', say: () => '「いらっしゃい！ 旅の おともに どうぐは いかが？」', rows: shopRows, news: newsOf('market', () => st.deeds!.bought >= 30, ['道具屋「いつも ごひいきに！ 30こも 買ってくれた お得意さまには とくべつだ。」', '「まよなかに だけ ひらく 市場が あるんだ。めずらしい まものも あつまってくるよ。」']) },
   ], () => st.gold, fieldMenu);
   save(st);
 }
+
+// A side land its keeper tells of once the player has done enough (`when`).
+function newsOf(id: string, when: () => boolean, lines: string[]): () => (() => Promise<void>) | null {
+  return () => (st.known?.includes(id) || !when() ? null : async () => {
+    st.known = [...(st.known ?? []), id];
+    save(st);
+    sfx.sparkle();
+    await say([...lines, `よりみちの ダンジョン「${areaById(id)!.name}」へ 行けるように なった！`]);
+  });
+}
+const breedNews1 = newsOf('cradle', () => st.deeds!.bred >= 5, ['配合師「ほう… もう 5回も いのちを つないだか。よい うでじゃ。」', '「変種ばかりが 生まれる ふしぎな 泉が ある。おぬしになら 教えて よかろう。」']);
+const breedNews2 = newsOf('summit', () => st.deeds!.star >= 4, ['配合師「なんと、★4の まものを 生みだすとは！」', '「星に いちばん 近い 丘が ある。そこの まものたちも きっと おぬしを 待っておる。」']);
 
 function leaveTown(): void {
   town?.close();
@@ -468,42 +512,46 @@ function dungeonStart(): number {
 
 function dungeonRows(): TownRow[] {
   const rows: TownRow[] = [];
-  const parts: Array<[string, Area[]]> = [
-    ['近くの 土地', AREAS.filter((a) => a.gate)],
-    ['旅の扉の 先', AREAS.filter((a) => !a.gate && !a.hard)],
-    ['果ての その先（高難易度）', AREAS.filter((a) => a.hard)],
+  const parts: Array<[string, Area['part']]> = [
+    ['近くの 土地', 'near'], ['遠くの 土地', 'far'], ['旅の扉の 先', 'door'], ['果ての その先（高難易度）', 'hard'], ['よりみち', 'side'], ['かぎの 部屋', 'key'],
   ];
-  for (const [title, list] of parts) {
-    if (!list.length || !(gateOpen(list[0].id) || list[0].gate)) continue;
+  const add = (title: string, part: Area['part']) => {
+    const list = AREAS.filter((a) => a.part === part);
+    if (!list.some((a) => isOpen(st, a.id))) return;
     rows.push({ label: title, head: true });
-    for (const a of list) if (gateOpen(a.id)) {
+    for (const a of list) if (isOpen(st, a.id)) {
+      const left = st.keys?.[a.id] ?? 0;
       rows.push({
-        label: a.name, key: a.id, area: a, known: bossMet(a), sub: `${st.cleared.includes(a.id) ? '★' : ''}Lv${a.levels[0]}〜`,
+        label: a.name, key: a.id, area: a, known: bossMet(a), disabled: a.kind === 'key' && !left,
+        sub: a.kind === 'key' ? `のこり${left}回` : `${st.cleared.includes(a.id) ? '★' : ''}Lv${a.levels[0]}〜`,
         act: () => setOut(a), detail: (box) => areaDetail(box, a),
       });
     }
-  }
-  const next = AREAS.find((a) => !gateOpen(a.id));
+  };
+  for (const [title, part] of parts.slice(0, 4)) add(title, part);
+  const next = MAIN_AREAS.find((a) => !isOpen(st, a.id));
   if (next) {
     rows.push({
       label: '？？？？', key: 'next', disabled: true,
-      detail: (box) => { box.innerHTML = `<div class="det-head"><b>まだ ひらいていない 土地</b></div><div>${AREAS[AREAS.indexOf(next) - 1].name}の ぬしを たおすと 行けるように なる。</div>`; },
+      detail: (box) => { box.innerHTML = `<div class="det-head"><b>まだ ひらいていない 土地</b></div><div>${MAIN_AREAS[MAIN_AREAS.indexOf(next) - 1].name}の ぬしを たおすと 行けるように なる。</div>`; },
     });
   }
+  for (const [title, part] of parts.slice(4)) add(title, part);
   return rows;
 }
 
-function areaDetail(box: HTMLElement, a: Area): void {
+function areaDetail(box: HTMLElement, land: Area): void {
+  const a = areaAt(land, partyLevel());
   const met = metIn(a);
   const left = a.encounters.length - met.length;
-  const state = st.cleared.includes(a.id) ? a.hard ? '★ ぬしを たおした（何度でも いどめる）' : '★ ぬしを たおした' : st.springs?.includes(a.id) ? 'いやしの泉まで 行った' : st.met?.[a.id] ? 'たんさく中' : 'まだ 行っていない';
-  const team = st.party.reduce((n, m) => n + m.level, 0) / Math.max(1, st.party.length);
+  const state = a.kind === 'key' ? `あと ${st.keys?.[a.id] ?? 0}回 入れる` : st.cleared.includes(a.id) ? a.again ? '★ ぬしを たおした（何度でも いどめる）' : bossThere(a, st) ? '★ ぬしが もういちど 待っている' : '★ ぬしを たおした' : st.springs?.includes(a.id) ? 'いやしの泉まで 行った' : st.met?.[a.id] ? 'たんさく中' : 'まだ 行っていない';
   box.innerHTML = `<div class="det-head"><b>${a.name}</b><span>${state}</span></div>
     <div class="area-facts"><span>推奨レベル</span><b class="lv">Lv${a.levels[0]}〜${a.boss.level}</b>
+    ${a.how ? `<span>${a.kind === 'key' ? 'ごほうび' : 'ばしょ'}</span><b>${a.how}</b>` : ''}
     ${a.advice ? `<span>そなえ</span><b>${a.advice}</b>` : ''}
-    <span>いまの なかま</span><b>へいきん Lv${Math.round(team)}</b>
+    <span>いまの なかま</span><b>へいきん Lv${partyLevel()}</b>
     <span>ひろさ</span><b>${a.floors}層（${a.floors}層めに ぬし）</b>
-    <span>ぬし</span><b>${bossMet(a) ? `${a.boss.name}（Lv${a.boss.level}）` : '？？？'}</b>
+    <span>ぬし</span><b>${bossMet(a) ? `${a.boss.name}（Lv${a.boss.level}）` : '？？？'}${a.joins && !st.joined?.includes(a.id) ? '　たおすと なかまに なる' : ''}</b>
     <span>まもの</span><b>${met.length} / ${a.encounters.length}しゅるいと たたかった</b></div><div class="area-foes"></div>`;
   const foes = box.querySelector('.area-foes')!;
   const todo: Array<() => void> = [];
@@ -535,13 +583,14 @@ function paintIcon(c: HTMLCanvasElement, id: string): void {
   if (spr) c.getContext('2d')!.drawImage(spr, 0, 0, c.width, c.height);
 }
 
-async function setOut(a: Area): Promise<void> {
+async function setOut(land: Area): Promise<void> {
+  const a = areaAt(land, partyLevel());
   let start = 0;
   for (;;) {
     const met = metIn(a);
     const c = await menu<string>([
-      { label: '入口から 出発', value: 'in', sub: `Lv${a.levels[0]}〜` },
-      ...(st.springs?.includes(a.id) ? [{ label: 'いやしの泉から 出発', value: 'spring', sub: a.hard || !st.cleared.includes(a.id) ? 'ぬしの前' : '' }] : []),
+      { label: '入口から 出発', value: 'in', sub: a.kind === 'key' ? `のこり${st.keys![a.id]}回` : `Lv${a.levels[0]}〜` },
+      ...(st.springs?.includes(a.id) ? [{ label: 'いやしの泉から 出発', value: 'spring', sub: bossThere(a, st) ? 'ぬしの前' : '' }] : []),
       { label: '出てくる まものを 見る', value: 'foes', sub: `${met.length}/${a.encounters.length}`, disabled: !met.length },
       { label: 'やめる', value: 'quit' },
     ], { title: a.name, className: 'setout', start });
@@ -669,11 +718,23 @@ function shopRows(): TownRow[] {
       <div class="area-facts"><span>ねだん</span><b class="lv">${price} G</b><span>もちもの</span><b>${st.items[id] ?? 0}こ</b></div><div class="det-desc">${ITEMS[id].desc}</div>`;
   };
   const mine = ITEM_ORDER.filter((id) => st.items[id] && ITEMS[id].price > 0);
+  const keys = AREAS.filter((a) => a.kind === 'key' && reached() >= a.need!);
   return [
     { label: 'かう', head: true },
-    ...shopStock(st.cleared.length).map((id) => {
+    ...shopStock(reached()).map((id) => {
       const price = ITEMS[id].price;
       return { label: ITEMS[id].name, key: `b${id}`, sub: `${price}G`, disabled: price > st.gold || (st.items[id] ?? 0) >= 99, detail: facts(id, price, false), act: () => buy('道具屋', { id, price }) };
+    }),
+    ...(keys.length ? [{ label: 'かぎ（1本で 3回 入れる）', head: true }] : []),
+    ...keys.map((a) => {
+      const price = a.price! * reached();
+      return {
+        label: `${a.name}の かぎ`, key: `k${a.id}`, sub: `${price}G`, disabled: price > st.gold, act: () => buyKey(a, price),
+        detail: (box: HTMLElement) => {
+          box.innerHTML = `<div class="det-head"><b>${a.name}の かぎ</b></div><div class="area-facts"><span>ねだん</span><b class="lv">${price} G</b><span>いま</span><b>のこり ${st.keys?.[a.id] ?? 0}回</b><span>ごほうび</span><b>${a.how}</b></div>
+            <div class="det-desc">1本で 3回 入れる 特別な ダンジョン。1回に たたかえるのは 野生 ${KEY_FIGHTS}戦と ぬし。中の まものは パーティの へいきんレベルに 合わせて 強くなる。</div>`;
+        },
+      };
     }),
     ...(mine.length ? [{ label: 'うる', head: true }] : []),
     ...mine.map((id) => {
@@ -689,6 +750,15 @@ const howMany = (most: number, price: number, title: string) => {
   return menu(counts.map((k) => ({ label: `${k}こ`, value: k, sub: `${k * price}G` })), { title, className: 'setout' });
 };
 
+async function buyKey(a: Area, price: number): Promise<void> {
+  if (!(await confirm(`${a.name}の かぎを ${price}Gで 買いますか？（3回 入れる）`))) return;
+  st.gold -= price;
+  (st.keys ??= {})[a.id] = (st.keys[a.id] ?? 0) + 3;
+  sfx.sparkle();
+  save(st);
+  await say(['道具屋「まいど！ こいつは とっておきだ。」', `「ダンジョン」の「${a.name}」に あと ${st.keys[a.id]}回 入れる！`]);
+}
+
 async function buy(who: string, w: Ware): Promise<boolean> {
   const it = ITEMS[w.id];
   const most = Math.min(w.rare ? 1 : 99, 99 - (st.items[w.id] ?? 0), Math.floor(st.gold / w.price));
@@ -697,6 +767,7 @@ async function buy(who: string, w: Ware): Promise<boolean> {
   if (!n) return false;
   st.gold -= n * w.price;
   addItem(st, w.id, n);
+  st.deeds!.bought += n;
   sfx.heal();
   save(st);
   await say(`${who}「${it.name}を ${n}こだね。まいど！」`, { auto: 700 });
@@ -863,7 +934,7 @@ async function nurse(): Promise<void> {
 
 async function peddler(o: FieldObj): Promise<void> {
   const f = o.folk!;
-  const tier = AREAS.indexOf(map.area!);
+  const tier = tierOf(map.area!);
   await trade('行商人', '「やあ、こんな ところで お客さんとは！ めずらしい ものも あるよ。」', () => peddlerStock(tier, f.look, !!f.done), () => { f.done = true; });
   save(st);
 }
@@ -887,7 +958,7 @@ async function tamer(o: FieldObj): Promise<void> {
   busy = true;
   if (outcome === 'win') {
     f.done = true;
-    const prize = rollPrize(AREAS.indexOf(map.area!));
+    const prize = rollPrize(tierOf(map.area!));
     addItem(st, prize);
     sfx.sparkle();
     await say([`${who}「まいった！ きみの まものは よく 育っているな。」`, `「これは お礼だ。うけとってくれ！」`, `${ITEMS[prize].name}を もらった！（${ITEMS[prize].desc}）`]);
@@ -995,6 +1066,8 @@ async function breeder(pedigree: MonsterData): Promise<void> {
   sfx.breed();
   await block(flashScreen());
   addMonster(st, baby);
+  st.deeds!.bred++;
+  st.deeds!.star = Math.max(st.deeds!.star, speciesOf(baby).rank);
   if (!st.party.length) st.party.push(st.ranch.pop()!);
   await say([`なんと！ ${baby.name}が 生まれた！`, `（+${baby.plus}  ${st.party.includes(baby) ? 'パーティに くわわった' : '牧場に あずけた'}）`]);
   save(st);
@@ -1175,11 +1248,21 @@ async function wildBattle(area: Area): Promise<void> {
   await fight(foes, area, false, `${names.join('と ')}${names.length === 1 && foes.length > 1 ? 'たち' : ''}が あらわれた！`);
 }
 
-async function bossBattle(o: FieldObj): Promise<void> {
-  const area = areaById(o.area!)!;
+async function bossBattle(): Promise<void> {
+  const area = map.area!;
   await say(area.boss.lines ?? [`${area.boss.name}「ここは わしの なわばりじゃ…」`, '「力を しめしてみよ！」']);
   // Order: boss in the middle slot 0, minions to its sides.
   await fight(bossTeam(area), area, true, `${area.boss.name}が おそいかかってきた！`);
+}
+
+// A boss of the nearer lands comes along, once beaten.
+async function bossJoins(area: Area): Promise<void> {
+  const m = createMonster(area.boss.species, area.boss.level, Math.max(0, area.boss.plus));
+  st.joined = [...(st.joined ?? []), area.id];
+  sfx.join();
+  await say([`${area.boss.name}は あなたの 力を みとめたようだ。`, `「…おぬしに ついて ゆこう。」`]);
+  const where = addMonster(st, m);
+  await say(`${m.name}（Lv${m.level} +${m.plus}）が なかまに くわわった！${where === 'ranch' ? '（牧場へ おくられた）' : ''}`);
 }
 
 async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intro: string, spar = false): Promise<string> {
@@ -1205,23 +1288,29 @@ async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intr
       const d = rollDrop(speciesOf(f).rank, boss && f === foes[0], battle.dropRate);
       if (d) drops.push(d);
     }
-    // (the hard lands' bosses leave more behind, each time)
-    if (boss && area?.hard) for (let i = 0; i < 2; i++) drops.push(rollDrop(5, true)!);
+    // (some bosses leave more behind)
+    if (boss) for (let i = 1; i < (area?.fruits ?? 1); i++) drops.push(rollDrop(5, true)!);
     for (const d of drops) {
       addItem(st, d);
       await say(`まものは ${ITEMS[d].name}を おとしていった！`);
     }
     if (boss && area) {
       const again = st.cleared.includes(area.id);
+      const nextArea = area.kind ? undefined : MAIN_AREAS[MAIN_AREAS.indexOf(areaById(area.id)!) + 1];
+      const wasOpen = !nextArea || isOpen(st, nextArea.id);
       if (!again) st.cleared.push(area.id);
       sfx.bossDown();
+      if (st.loot) st.loot.beaten = true;
       map.objs = map.objs.filter((o) => o.kind !== 'boss');
       openWayHome(map.tiles);
-      const next = AREAS[AREAS.indexOf(area) + 1];
-      const opened = !next ? (area.hard ? 'もう あなたに かなう ものは いない。おめでとう！' : 'すべての ぬしを たおした！ おめでとう！')
+      const next = nextArea;
+      const opened = area.kind ? 'この地の まものたちが あなたを みとめた！'
+        : !next ? 'もう あなたに かなう ものは いない。おめでとう！'
+        : wasOpen ? 'この地の まものたちが あなたを みとめた！'
         : next.hard && !area.hard ? `果ての その先に「${next.name}」が 見える…！ 町の「ダンジョン」から 行けるように なった！`
           : `「${next.name}」へ 行けるように なった！`;
       await say([`${area.boss.name}を うちたおした！`, again ? 'まえよりも 強くなった 手ごたえが ある！' : opened]);
+      if (area.joins && !st.joined?.includes(area.id)) await bossJoins(area);
     }
   } else if (outcome === 'scouted') {
     const m = battle.joinedMonster!;
@@ -1244,12 +1333,14 @@ async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intr
     scene = 'field';
     await fadeTo(1);
     st.gold = Math.floor(st.gold / 2);
+    st.deeds!.lost++;
     for (const m of [...st.party, ...st.ranch]) healFull(m);
     openTown();
     await fadeTo(0);
     await say(['町の人「おお、気がついたかい。」', '（ゴールドが 半分に なった）']);
     save(st);
     busy = false;
+    town?.greet();
     return outcome;
   }
   // After a friendly bout, those who fell in it get up again.
@@ -1276,7 +1367,8 @@ async function title(): Promise<void> {
     const loaded = load();
     if (loaded) {
       st = loaded;
-      const area = areaById(st.place);
+      const land = areaById(st.place);
+      const area = land && areaAt(land, st.keyLv);
       if (area && (st.loot?.area !== area.id || !st.loot.folk)) st.loot = scatterLoot(area); // (an older save)
       if (!area) { openTown(); return; }
       const m = areaMap(area, st, st.floor || 1);
@@ -1338,6 +1430,8 @@ function drawField(time: number): void {
     const py = Math.round(o.y * TILE - camY);
     if (o.kind === 'item') {
       things.push({ y: o.y - 0.1, draw: () => drawLoot(ctx, px, py, time) });
+    } else if (o.kind === 'secret') {
+      things.push({ y: o.y + 0.02, draw: () => drawSecret(ctx, px, py, time, !!o.label) });
     } else if (o.kind === 'spring') {
       things.push({ y: o.y, draw: () => drawSpring(ctx, px, py, time) });
     } else if (o.model && o.color) {

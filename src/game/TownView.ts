@@ -30,6 +30,7 @@ export interface TownTab {
   say: () => string;
   rows: () => TownRow[];
   start?: () => number; // the row it opens at
+  news?: () => (() => Promise<void>) | null; // something its keeper has to tell (marked on the tab until heard)
 }
 
 export class TownView {
@@ -108,6 +109,13 @@ export class TownView {
     [...this.tabBar.querySelectorAll('.town-tab')].forEach((b, j) => b.classList.toggle('on', j === i));
     if (!this.at.has(this.cur.id) && this.cur.start) this.at.set(this.cur.id, this.cur.start());
     this.refresh();
+    if (!first) this.greet();
+  }
+
+  // Whatever the keeper of this tab has to tell is told.
+  greet(): void {
+    const n = this.root.isConnected && !this.acting ? this.cur.news?.() : null;
+    if (n) void this.run(n);
   }
 
   private take(): void {
@@ -127,11 +135,13 @@ export class TownView {
       this.acting = false;
       if (this.root.isConnected) this.refresh();
     }
+    this.greet();
   }
 
   refresh(): void {
     const before = this.rows[this.index]?.key;
     this.rows = this.cur.rows();
+    this.tabBar.querySelectorAll('.town-tab').forEach((b, j) => b.classList.toggle('news', !!this.tabs[j].news?.()));
     this.gold.textContent = `${this.money()} G`;
     this.sayLine.textContent = `${this.cur.keeper}${this.cur.say()}`;
     this.list.replaceChildren();

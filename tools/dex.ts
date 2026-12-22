@@ -16,8 +16,8 @@ const max = Object.fromEntries(STAT_KEYS.map((k) => [k, Math.max(...SPECIES.map(
 const where = new Map<string, string[]>();
 const addWhere = (id: string, t: string) => where.set(id, [...(where.get(id) ?? []), t]);
 for (const a of AREAS) {
-  for (const [id] of a.encounters) addWhere(id, a.name);
-  addWhere(a.boss.species, `${a.name}のぬし`);
+  for (const [id] of a.encounters) addWhere(id, `${a.name}${a.kind === 'side' ? '（よりみち）' : a.kind === 'key' ? '（かぎの部屋）' : ''}`);
+  addWhere(a.boss.species, `${a.name}のぬし${a.joins ? '（たおすと 必ず なかまになる）' : ''}`);
   for (const [id] of a.boss.minions) addWhere(id, `${a.name}（ぬしの おとも）`);
 }
 for (const [k, v] of where) where.set(k, [...new Set(v)]);

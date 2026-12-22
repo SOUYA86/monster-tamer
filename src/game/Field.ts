@@ -1,4 +1,4 @@
-import { AREAS, SPECIES_BY_ID, type Area, floorLevels } from './data';
+import { AREAS, SPECIES_BY_ID, type Area, floorLevels, tierOf } from './data';
 import { getSprite, hasLegs } from '../engine/Sprite';
 import { speciesOf } from './Monster';
 import type { Folk, GameState, Loot } from './State';
@@ -17,7 +17,7 @@ export const VIEW_H = 11;
 type Tile = '.' | ',' | '=' | '*' | 'T' | '~' | 'E' | '>' | '<';
 const SOLID = new Set<Tile>(['T', '~']);
 
-export type ObjKind = 'boss' | 'spring' | 'item' | 'nurse' | 'peddler' | 'tamer';
+export type ObjKind = 'boss' | 'spring' | 'item' | 'nurse' | 'peddler' | 'tamer' | 'talker' | 'secret';
 export interface FieldObj {
   kind: ObjKind;
   x: number;
@@ -232,7 +232,7 @@ const THRONE = { x: 17, y: 6 };
 // What lies about and who is met on every floor for one outing: four things or more a floor, at least three of them
 // items, most in the dead ends; and one or two people, each kind met at least once on the way down.
 export function scatterLoot(area: Area): NonNullable<GameState['loot']> {
-  const tier = AREAS.indexOf(area);
+  const tier = tierOf(area);
   const floors: Record<number, Loot[]> = {};
   const folk: Record<number, Folk[]> = {};
   const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
@@ -247,6 +247,7 @@ export function scatterLoot(area: Area): NonNullable<GameState['loot']> {
     const roomy = spots.filter((s) => [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => { const t = p.tiles[s.y + dy]?.[s.x + dx]; return t && !SOLID.has(t); })));
     const who: Folk['kind'][] = last ? ['peddler'] : [kinds[(f - 1) % 3]];
     if (!last && Math.random() < 0.45) who.push(pick((['nurse', 'peddler', 'tamer'] as const).filter((k) => k !== who[0]))!);
+    if (f === 1 && area.talk) who.push('talker');
     for (const kind of who) {
       const s = pick(roomy.filter((x) => !people.some((o) => far(o, x) < 5)));
       if (!s) continue;
@@ -273,7 +274,7 @@ export function scatterLoot(area: Area): NonNullable<GameState['loot']> {
 function tamerTeam(area: Area, floor: number): NonNullable<Folk['team']> {
   const [, hi] = floorLevels(area, floor);
   // (a wild one is at -18; farther on, tamers have bred theirs for generations, as the player will have)
-  const tier = AREAS.indexOf(area);
+  const tier = tierOf(area);
   const plus = tier < 3 ? -4 : Math.min(area.hard ? tier * 2 + 2 : 99, (tier - 2) * 5);
   const pool = area.encounters.map(([id, w]) => [id, w * SPECIES_BY_ID[id].rank] as const);
   const total = pool.reduce((n, [, w]) => n + w, 0);
@@ -292,6 +293,7 @@ function folkObj(f: Folk): FieldObj {
   const at = { kind: f.kind, x: f.x, y: f.y, folk: f };
   if (f.kind === 'nurse') return { ...at, model: 'priest', color: '#90c8d8', label: '旅の神官' };
   if (f.kind === 'peddler') return { ...at, model: 'gambler', color: '#4a8a5a', label: '行商人' };
+  if (f.kind === 'talker') return { ...at, model: 'seer', color: '#8a7a50', label: '旅の人' };
   const [model, color] = LOOKS[f.look % LOOKS.length];
   return { ...at, model, color, label: tamerName(f) };
 }
@@ -313,18 +315,39 @@ export function reachable(p: { w: number; h: number; tiles: string[][]; start: {
   return out;
 }
 
-export function areaMap(area: Area, st: Pick<GameState, 'cleared' | 'loot'>, floor = 1): FieldMap {
+// A hidden way in: a tree or rock at the end of a dead end, on the floor where another land is said to lie. It looks like
+// any other, but for a glint now and then.
+function secretSpot(p: Plan): { x: number; y: number } | null {
+  const open = reachable(p).filter((s) => !'<>E'.includes(p.tiles[s.y][s.x]));
+  const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+  const nook = p.nooks[0] ?? open.reduce((a, b) => (far(b, p.start) + far(b, p.end) > far(a, p.start) + far(a, p.end) ? b : a));
+  // (stood below, so that it can be seen well)
+  const spots = open.filter((s) => p.tiles[s.y - 1][s.x] === 'T').sort((a, b) => far(a, nook) - far(b, nook));
+  return spots.length ? { x: spots[0].x, y: spots[0].y - 1 } : null;
+}
+
+// Whether a land's boss is there to be met.
+export function bossThere(area: Area, st: Pick<GameState, 'cleared' | 'joined' | 'loot'>): boolean {
+  if (area.kind === 'key' && st.loot?.area === area.id && st.loot.beaten) return false; // (once a visit)
+  return !!area.again || !st.cleared.includes(area.id) || (!!area.joins && !st.joined?.includes(area.id));
+}
+
+export function areaMap(area: Area, st: Pick<GameState, 'cleared' | 'loot' | 'joined' | 'known'>, floor = 1): FieldMap {
   const p = plan(area, floor);
   const objs: FieldObj[] = [];
   if (floor >= area.floors) {
     objs.push({ kind: 'spring', ...SPRING, label: 'いやしの泉' });
-    if (area.hard || !st.cleared.includes(area.id)) {
+    if (bossThere(area, st)) {
       const sp = speciesOf({ species: area.boss.species });
       objs.push({ kind: 'boss', ...THRONE, model: sp.model, color: sp.color, tints: sp.tints, fx: sp.variant, label: area.boss.name, area: area.id });
     } else openWayHome(p.tiles);
   }
   if (st.loot?.area === area.id) for (const l of st.loot.floors[floor] ?? []) objs.push({ kind: 'item', x: l.x, y: l.y, loot: l });
   if (st.loot?.area === area.id) for (const f of st.loot.folk?.[floor] ?? []) objs.push(folkObj(f));
+  for (const a of AREAS) if (a.host?.[0] === area.id && a.host[1] === floor) {
+    const at = secretSpot(p);
+    if (at) objs.push({ kind: 'secret', ...at, area: a.id, label: st.known?.includes(a.id) ? a.name : undefined });
+  }
   return { id: area.id, w: p.w, h: p.h, tiles: p.tiles, objs, area, floor, start: p.start, end: p.end };
 }
 
@@ -1072,6 +1095,27 @@ export function drawLoot(ctx: CanvasRenderingContext2D, px: number, py: number, 
 }
 
 // The spring before a boss: a stone ring of shining water.
+// The hidden way in, over the tree or rock it is behind: a glint now and then; once found, an opening with a light in it.
+export function drawSecret(ctx: CanvasRenderingContext2D, px: number, py: number, time: number, found: boolean): void {
+  if (found) {
+    ctx.fillStyle = '#0a0810';
+    ctx.beginPath();
+    ctx.ellipse(px + 24, py + 32, 13, 17, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgba(255,220,130,${0.45 + 0.25 * Math.sin(time / 350)})`;
+    ctx.beginPath();
+    ctx.ellipse(px + 24, py + 36, 7, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  const k = (time % 2600) / 500;
+  if (k > 1) return;
+  const r = 7 * Math.sin(k * Math.PI);
+  ctx.fillStyle = 'rgba(255,250,200,0.9)';
+  ctx.fillRect(px + 27 - r, py + 25, r * 2, 2);
+  ctx.fillRect(px + 26, py + 26 - r, 2, r * 2);
+}
+
 export function drawSpring(ctx: CanvasRenderingContext2D, px: number, py: number, time: number): void {
   const oval = (rx: number, ry: number, fill: string, dy = 0) => {
     ctx.fillStyle = fill;
