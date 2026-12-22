@@ -37,8 +37,9 @@ export function setNextUid(n: number): void {
   nextUid = Math.max(nextUid, n);
 }
 
-export function maxLevel(m: { species: string; plus: number }): number {
-  return Math.min(99, 25 + SPECIES_BY_ID[m.species].rank * 5 + m.plus);
+export function maxLevel(m: { species: string; plus: number; level?: number }): number {
+  // (one met in the wild beyond that is fully grown as it is)
+  return Math.max(m.level ?? 1, Math.min(99, 25 + SPECIES_BY_ID[m.species].rank * 5 + m.plus));
 }
 
 export function expToNext(level: number): number {
@@ -193,6 +194,15 @@ export function createMonster(speciesId: string, level: number, plus = 0): Monst
 }
 
 // An area's boss (first) and its followers.
+// A wild monster of an area. A つわもの is of few stars, and raised to make up for it.
+export function wildOne(area: Area, id: string, level: number): MonsterData {
+  const vet = area.vets.includes(id);
+  const m = createMonster(id, level, area.wildPlus + (vet ? VET_PLUS[SPECIES_BY_ID[id].rank] ?? 0 : 0));
+  if (vet) m.name = `つわもの${m.name}`;
+  return m;
+}
+const VET_PLUS = [0, 30, 18, 8];
+
 export function bossTeam(area: Area): MonsterData[] {
   const b = area.boss;
   const team = [createMonster(b.species, b.level, b.plus), ...b.minions.map(([id, lv]) => createMonster(id, lv, b.minionPlus ?? 0))];
