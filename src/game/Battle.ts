@@ -63,6 +63,7 @@ export interface TurnResult {
   outcome: Outcome;
 }
 
+const elementsOf = (sk: Skill): Element[] => sk.elements ?? (sk.element ? [sk.element] : []);
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 // The most a deep land's monster gives over the plain amount of experience (1.8: x2.8).
@@ -84,7 +85,8 @@ export class Battle {
   }
 
   private battler(side: Side, index: number, data: MonsterData): Battler {
-    const traits = new Set(traitsOf(data));
+    // (a 秘伝 trait may stand for several others)
+    const traits = new Set(traitsOf(data).flatMap((id) => [id, ...(TRAITS[id].grants ?? [])]));
     const stats = statsOf(data);
     // 俊足・賢者の心得: only in battle.
     stats.agi = Math.round(stats.agi * (traits.has('swift2') ? 1.4 : traits.has('swift') ? 1.2 : 1));
@@ -137,31 +139,34 @@ export class Battle {
           let score = sk.kind === 'magic' ? sk.power : sk.kind === 'physical' ? sk.power * (sk.hits ?? 1) * b.stats.atk * (sk.pierce ? 0.7 : 0.5) : 8;
           if (sk.signature) score *= 1.25;
           if (sk.target === 'enemies') score *= Math.min(foes.length, 3) * 0.7;
-          if (sk.element && foes.some((f) => speciesOf(f.data).weak === sk.element)) score *= 1.5;
-          if (sk.kind === 'magic' && (b.traits.has('magicUp') || b.traits.has('magicUp2'))) score *= 1.3;
+          const els = elementsOf(sk);
+          if (foes.some((f) => els.includes(speciesOf(f.data).weak!))) score *= 1.5;
+          if (sk.crit) score *= 2;
+          if (sk.kind === 'magic' && (b.traits.has('magicUp') || b.traits.has('magicUp2') || b.traits.has('madou'))) score *= 1.3;
           if (sk.element && b.traits.has(`master_${sk.element}`)) score *= 1.3;
           if (sk.useDef) score *= b.stats.def / Math.max(1, b.stats.atk);
-          if (sk.element && foes.every((f) => this.elementFactor(f, sk.element!, b).k <= 0)) score *= 0.05;
+          if (sk.element && foes.every((f) => this.skillFactor(f, sk, b).k <= 0)) score *= 0.05;
           if (sk.breath) score = sk.power * (1 + this.attackPower(b) / 60) / (1 + b.stats.wis / 60) * (sk.target === 'enemies' ? Math.min(foes.length, 3) * 0.7 : 1);
           if (sk.kind === 'mpdrain') score = b.data.mp < b.stats.mp / 3 ? 20 : 2;
           if (sk.selfDestruct) score = b.data.hp < b.stats.hp * 0.3 ? 60 : 0;
           if (sk.kind === 'status') score = sk.target === 'enemies' && foes.length > 1 ? 18 : foes.length > 1 ? 14 : 6;
           if (sk.kind === 'debuff') score = sk.target === 'enemies' && foes.length > 1 ? 14 : 8;
+          if (sk.secret && (sk.sure || sk.buffs)) score *= 1.6;
           return { sk, score: score * rnd(0.7, 1.3) };
         });
         scored.sort((x, y) => y.score - x.score);
         const sk = scored[0].sk;
         let target: Battler | undefined;
-        if (sk.target === 'enemy') target = this.pickTarget(foes, sk.element);
+        if (sk.target === 'enemy') target = this.pickTarget(foes, elementsOf(sk));
         return { kind: 'skill', skill: sk.id, target };
       }
     }
     return { kind: 'attack', target: this.pickTarget(foes) };
   }
 
-  private pickTarget(foes: Battler[], element?: Element): Battler {
-    if (element) {
-      const weak = foes.filter((f) => speciesOf(f.data).weak === element);
+  private pickTarget(foes: Battler[], elements: Element[] = []): Battler {
+    if (elements.length) {
+      const weak = foes.filter((f) => elements.includes(speciesOf(f.data).weak!));
       if (weak.length) return weak[Math.floor(Math.random() * weak.length)];
     }
     // Lean toward the weakest-looking foe.
@@ -205,6 +210,13 @@ export class Battle {
         if (!b.traits.has('intimidate') || b.data.hp <= 0) continue;
         for (const f of this.alive(b.side === 'ally' ? 'enemy' : 'ally')) f.atkDown = 3;
         steps.push({ text: [`${this.label(b)}の 威圧！ ${b.side === 'ally' ? '敵' : 'こちら'}の 攻撃が さがった！`], actor: b, fx: 'none' });
+      }
+    }
+    if (this.turn === 1) {
+      for (const b of [...this.allies, ...this.enemies]) {
+        if (!b.traits.has('ikou') || b.data.hp <= 0) continue;
+        for (const f of this.alive(b.side === 'ally' ? 'enemy' : 'ally')) f.atkDown = f.defDown = 5;
+        steps.push({ text: [`${this.label(b)}の 王の威光！ ${b.side === 'ally' ? '敵' : 'こちら'}の 攻撃と 守りが さがった！`], actor: b, fx: 'none' });
       }
     }
     type Planned = { b: Battler; act: Action; speed: number };
@@ -252,7 +264,7 @@ export class Battle {
       let out = this.outcome();
       if (out !== 'none') return { steps, outcome: out };
       // れんぞく行動: now and then it moves again.
-      const again = b.traits.has('double2') ? 0.4 : b.traits.has('double') ? 0.2 : 0;
+      const again = b.traits.has('kageboushi') ? 0.7 : b.traits.has('double2') ? 0.4 : b.traits.has('double') ? 0.2 : 0;
       if (b.data.hp > 0 && b.sleep <= 0 && b.paralyze <= 0 && Math.random() < again) {
         const step = this.perform(b, this.choose(b), defending);
         step.text.unshift(`${this.label(b)}は もういちど うごいた！`);
@@ -269,7 +281,7 @@ export class Battle {
         b.data.hp = Math.max(0, b.data.hp - dmg);
         steps.push({ text: [`${this.label(b)}は 毒で ${dmg}の ダメージ！`, ...(b.data.hp <= 0 ? [`${this.label(b)}は たおれた！`] : [])], fx: 'status', hits: [{ target: b, amount: dmg, ko: b.data.hp <= 0 }] });
       }
-      const regen = b.traits.has('regen2') ? 8 : b.traits.has('regen') ? 16 : 0;
+      const regen = b.traits.has('fujimi') ? 6 : b.traits.has('regen2') ? 8 : b.traits.has('regen') ? 16 : 0;
       if (regen && b.data.hp > 0 && b.data.hp < b.stats.hp) {
         const got = Math.min(b.stats.hp - b.data.hp, Math.max(1, Math.floor(b.stats.hp / regen)));
         b.data.hp += got;
@@ -305,7 +317,7 @@ export class Battle {
     // いやしのオーラ: the whole side heals a little.
     for (const side of ['ally', 'enemy'] as Side[]) {
       const team = this.alive(side);
-      const div = team.some((x) => x.traits.has('healAura2')) ? 16 : team.some((x) => x.traits.has('healAura')) ? 32 : 0;
+      const div = team.some((x) => x.traits.has('jibo')) ? 8 : team.some((x) => x.traits.has('healAura2')) ? 16 : team.some((x) => x.traits.has('healAura')) ? 32 : 0;
       if (!div) continue;
       const hits: Hit[] = [];
       for (const x of team) {
@@ -332,7 +344,7 @@ export class Battle {
 
   private attackPower(b: Battler, sk?: Skill): number {
     const base = sk?.useDef ? b.stats.def : b.stats.atk;
-    return base * (b.atkUp > 0 ? 1.4 : 1) * (b.atkDown > 0 ? 0.7 : 1) * (b.traits.has('powerUp2') ? 1.4 : b.traits.has('powerUp') ? 1.2 : 1);
+    return base * (b.atkUp > 0 ? 1.4 : 1) * (b.atkDown > 0 ? 0.7 : 1) * (b.traits.has('bushin') ? 1.7 : b.traits.has('powerUp2') ? 1.4 : b.traits.has('powerUp') ? 1.2 : 1);
   }
   private has(b: Battler, st: StatusId): boolean {
     return st === 'poison' ? b.poison : b[st] > 0;
@@ -362,7 +374,8 @@ export class Battle {
   // What the one hit takes of the damage: 先読み, 守りのオーラ, 属性の守り, 狂戦士.
   private takeMult(t: Battler, magic: boolean, el?: Element): number {
     let k = this.turn === 1 && t.traits.has('foresight') ? 0.5 : 1;
-    if (this.alive(t.side).some((x) => x.traits.has('guardAura'))) k *= 0.9;
+    const team = this.alive(t.side);
+    k *= team.some((x) => x.traits.has('ikou')) ? 0.75 : team.some((x) => x.traits.has('guardAura')) ? 0.9 : 1;
     if (el && el !== 'none' && t.traits.has('elemGuard')) k *= 0.85;
     if (!magic && t.traits.has('berserk')) k *= 1.2;
     if (t.traits.has('reckless')) k *= 1.35;
@@ -448,21 +461,32 @@ export class Battle {
     return { k, note: through ?? 'あまり きいていない…' };
   }
 
+  // A skill's element against this one: of several, the one that does the most.
+  private skillFactor(t: Battler, sk: Skill | undefined, by: Battler): { k: number; note?: string; el?: Element } {
+    let best: { k: number; note?: string; el?: Element } | undefined;
+    for (const el of sk ? elementsOf(sk) : []) {
+      const f = this.elementFactor(t, el, by);
+      if (!best || f.k > best.k) best = { ...f, el };
+    }
+    return best ?? { k: 1 };
+  }
+
   private blow(b: Battler, t: Battler, mult: number, defending: Set<Battler>, sk?: Skill): Hit {
-    const dodge = (t.traits.has('evade2') ? 0.25 : t.traits.has('evade') ? 0.12 : 0) + (t.traits.has('coward') ? 0.2 : 0);
+    const dodge = (t.traits.has('gensou') ? 0.35 : t.traits.has('evade2') ? 0.25 : t.traits.has('evade') ? 0.12 : 0) + (t.traits.has('coward') ? 0.2 : 0);
     if (!sk?.first && Math.random() < 0.04 + dodge + Math.max(0, (t.stats.agi - b.stats.agi) / 400)) return { target: t, amount: 0, miss: true };
-    const critRate = b.traits.has('critUp2') ? 1 / 4 : b.traits.has('critUp') ? 1 / 8 : b.side === 'ally' ? 1 / 24 : 1 / 64;
+    const critRate = b.traits.has('kanpa') ? 1 / 2 : b.traits.has('critUp2') ? 1 / 4 : b.traits.has('critUp') ? 1 / 8 : b.side === 'ally' ? 1 / 24 : 1 / 64;
     const crit = !t.traits.has('critGuard') && (!!sk?.crit || Math.random() < critRate);
     const def = sk?.pierce ? 0 : (this.defense(t, defending) / 4) * (b.traits.has('armorBreak') ? 0.5 : 1);
     const base = crit ? this.attackPower(b, sk) : this.attackPower(b, sk) / 2 - def;
     let note = crit ? 'かいしんの いちげき！' : undefined;
-    const ef = sk?.element ? this.elementFactor(t, sk.element, b) : { k: 1 };
+    const ef = this.skillFactor(t, sk, b);
+    if (sk?.elements) this.shownEl = ef.el;
     if (ef.k === 0) return this.apply(t, 0, ef.note);
     if (ef.k < 0) return this.absorbed(t, Math.round(base * mult * rnd(0.85, 1.15)), ef.note!, -ef.k);
     const el = ef.k;
     if (ef.note) note = el >= 1 ? (note ?? ef.note) : ef.note;
-    const sturdy = t.traits.has('sturdy2') ? 0.7 : t.traits.has('sturdy') ? 0.85 : 1;
-    const extra = this.takeMult(t, false, sk?.element) * this.dealMult(b, t, false) * this.overcast(b, sk);
+    const sturdy = t.traits.has('jousai') ? 0.6 : t.traits.has('sturdy2') ? 0.7 : t.traits.has('sturdy') ? 0.85 : 1;
+    const extra = this.takeMult(t, false, ef.el) * this.dealMult(b, t, false) * this.overcast(b, sk);
     let dmg = Math.max(Math.random() < 0.5 ? 1 : 0, Math.round(base * mult * el * sturdy * extra * this.pressed(b) * rnd(0.85, 1.15)));
     if (dmg <= 0) dmg = 0;
     const hit = this.apply(t, dmg, note);
@@ -472,6 +496,7 @@ export class Battle {
 
   // What the ones struck by blows this action do back: とげの体, 毒の体, 反撃; and 吸血 for the striker.
   private struck: Array<[Battler, Hit]> = [];
+  private shownEl?: Element; // the element a skill of several last hit with (for the picture)
   private aftermath(b: Battler, defending: Set<Battler>, text: string[], hits: Hit[]): void {
     const list = this.struck;
     this.struck = [];
@@ -479,7 +504,7 @@ export class Battle {
     let drank = 0;
     for (const [, h] of list) if (!h.miss && h.amount > 0) drank += h.amount;
     if (drank > 0 && b.traits.has('vampire') && b.data.hp > 0) {
-      const got = Math.min(b.stats.hp - b.data.hp, Math.max(1, Math.floor(drank / 4)));
+      const got = Math.min(b.stats.hp - b.data.hp, Math.max(1, Math.floor(drank / (b.traits.has('ketsumei') ? 2 : 4))));
       if (got > 0) { b.data.hp += got; text.push(`${me}は ${got} HPを すいとった！`); hits.push({ target: b, amount: -got }); }
     }
     const done = new Set<Battler>();
@@ -506,10 +531,10 @@ export class Battle {
       }
       // 毒の牙 など: the striker's blow adds a status.
       for (const id of b.traits) {
-        const fang = TRAITS[id]?.fang;
-        if (fang && h.amount > 0 && t.data.hp > 0 && !this.has(t, fang.status) && Math.random() < fang.chance * this.statusTake(t, fang.status)) text.push(`${me}の ${TRAITS[id].name}！ ${this.inflictOn(t, fang.status)}`);
+        const tr = TRAITS[id];
+        for (const fang of tr?.fangs ?? (tr?.fang ? [tr.fang] : [])) if (h.amount > 0 && t.data.hp > 0 && !this.has(t, fang.status) && Math.random() < fang.chance * this.statusTake(t, fang.status)) text.push(`${me}の ${TRAITS[id].name}！ ${this.inflictOn(t, fang.status)}`);
       }
-      const p = t.traits.has('counter2') ? 0.6 : t.traits.has('counter') ? 0.33 : 0;
+      const p = t.traits.has('kagami') ? 0.8 : t.traits.has('counter2') ? 0.6 : t.traits.has('counter') ? 0.33 : 0;
       if (t.data.hp > 0 && t.sleep <= 0 && t.paralyze <= 0 && Math.random() < p) {
         const back = this.blow(t, b, 1, defending);
         this.struck = [];
@@ -529,7 +554,7 @@ export class Battle {
 
   private apply(t: Battler, dmg: number, note?: string): Hit {
     // くいしばり: once a battle it holds on with 1 HP.
-    const holds = t.traits.has('tough2') ? 2 : t.traits.has('tough') ? 1 : 0;
+    const holds = t.traits.has('fujimi') ? 3 : t.traits.has('tough2') ? 2 : t.traits.has('tough') ? 1 : 0;
     if (dmg >= t.data.hp && t.data.hp > 1 && t.braced < holds) {
       t.braced++;
       dmg = t.data.hp - 1;
@@ -552,6 +577,7 @@ export class Battle {
     const retarget = (t: Battler | undefined, pool: Battler[]) => (t && t.data.hp > 0 ? t : pool[Math.floor(Math.random() * pool.length)]);
 
     this.struck = [];
+    this.shownEl = undefined;
     if (act.kind === 'attack') {
       const t = retarget(act.target, foes);
       const hit = this.blow(b, t, 1, defending);
@@ -601,7 +627,7 @@ export class Battle {
       for (const h of hits) text.push(...this.describe(h));
       this.aftermath(b, defending, text, hits);
       this.afterFalls(b, hits, text);
-      return { text, actor: b, fx: 'blow', element: sk.element, skill: sk.id, hits };
+      return { text, actor: b, fx: 'blow', element: this.shownEl ?? sk.element, skill: sk.id, hits };
     }
     if (sk.selfDestruct) {
       const power = b.data.hp;
@@ -623,18 +649,19 @@ export class Battle {
         hits.push(this.blow(b, t, sk.power, defending, sk));
       } else if (sk.kind === 'magic') {
         // A breath goes by the user's attack, and the spell traits do not touch it.
-        let mult = sk.breath ? (1 + this.attackPower(b) / 60) * this.pressed(b) : (1 + b.stats.wis / 60) * (b.traits.has('magicUp2') ? 1.5 : b.traits.has('magicUp') ? 1.25 : 1) * this.pressed(b);
-        const ef = sk.element ? this.elementFactor(t, sk.element, b) : { k: 1 };
+        let mult = sk.breath ? (1 + this.attackPower(b) / 60) * this.pressed(b) : (1 + b.stats.wis / 60) * (b.traits.has('madou') ? 1.8 : b.traits.has('magicUp2') ? 1.5 : b.traits.has('magicUp') ? 1.25 : 1) * this.pressed(b);
+        const ef = this.skillFactor(t, sk, b);
+        if (sk.elements) this.shownEl = ef.el;
         if (ef.k < 0) { hits.push(this.absorbed(t, Math.round(sk.power * mult), ef.note!, -ef.k)); continue; }
-        mult *= ef.k * this.takeMult(t, true, sk.element) * this.dealMult(b, t, true) * this.overcast(b, sk);
-        mult *= t.traits.has('mguard2') ? 0.7 : t.traits.has('mguard') ? 0.85 : 1;
+        mult *= ef.k * this.takeMult(t, true, ef.el) * this.dealMult(b, t, true) * this.overcast(b, sk);
+        mult *= t.traits.has('jousai') ? 0.6 : t.traits.has('mguard2') ? 0.7 : t.traits.has('mguard') ? 0.85 : 1;
         if (t.mdefUp > 0) mult *= 0.6;
         const note = ef.note;
         if (defending.has(t)) mult *= 0.6;
         const hit = this.apply(t, Math.round(sk.power * mult * rnd(0.88, 1.12)), note);
         // 魔法返し
         if (t.traits.has('mreturn') && hit.amount > 0 && b.data.hp > 1) {
-          const back = Math.min(b.data.hp - 1, Math.max(1, Math.floor(hit.amount / 4)));
+          const back = Math.min(b.data.hp - 1, Math.max(1, Math.floor(hit.amount / (t.traits.has('kagami') ? 2 : 4))));
           b.data.hp -= back;
           text.push(`${this.label(t)}の 魔法返し！ ${name}に ${back}の ダメージ！`);
         }
@@ -648,15 +675,19 @@ export class Battle {
         b.data.mp = Math.min(b.stats.mp, b.data.mp + got);
         hits.push({ target: t, amount: 0, note: got > 0 ? `${this.label(t)}の MPを ${got} すいとった！` : `${this.label(t)}には MPが ない！` });
       } else if (sk.kind === 'heal') {
-        const amount = Math.min(t.stats.hp - t.data.hp, Math.round(sk.power * (1 + b.stats.wis / 50) * (b.traits.has('healUp') ? 1.3 : 1) * (b.traits.has('saint') ? 1.6 : 1) * this.overcast(b, sk) * rnd(0.9, 1.1)));
+        const amount = Math.min(t.stats.hp - t.data.hp, Math.round(sk.power * (1 + b.stats.wis / 50) * (b.traits.has('jibo') ? 1.8 : b.traits.has('healUp') ? 1.3 : 1) * (b.traits.has('saint') ? 1.6 : 1) * this.overcast(b, sk) * rnd(0.9, 1.1)));
         t.data.hp += amount;
-        const cured = sk.id === 'meisou' && this.ailing(t);
+        const cured = (sk.cures || sk.id === 'meisou') && this.ailing(t);
         if (cured) this.cureAll(t);
-        hits.push({ target: t, amount: -amount, note: cured ? `${this.label(t)}の 状態異常が なおった！` : undefined });
+        hits.push({ target: t, amount: -amount, note: cured ? `${this.label(t)}の 状態異常が なおった！` : amount <= 0 ? `${this.label(t)}の HPは まんたんだ。` : undefined });
       } else if (sk.kind === 'cure') {
         const had = this.ailing(t);
         this.cureAll(t);
         hits.push({ target: t, amount: 0, note: had ? `${this.label(t)}の 状態異常が なおった！` : `${this.label(t)}は なんともない。` });
+      } else if (sk.buffs) {
+        const up = sk.kind === 'buff';
+        for (const k of sk.buffs) t[`${k}${up ? 'Up' : 'Down'}`] = 3;
+        hits.push({ target: t, amount: 0, note: `${this.label(t)}の 攻撃・守り・素早さが ${up ? 'あがった' : 'さがった'}！` });
       } else if (sk.kind === 'buff') {
         if (sk.buff === 'atk') t.atkUp = 3;
         else if (sk.buff === 'mdef') t.mdefUp = 3;
@@ -670,6 +701,9 @@ export class Battle {
         else if (sk.buff === 'agi') t.agiDown = 3;
         else t.defDown = 3;
         hits.push({ target: t, amount: 0, note: `${this.label(t)}の ${sk.buff === 'atk' ? '攻撃力' : sk.buff === 'agi' ? '素早さ' : '守備力'}が さがった！` });
+      } else if (sk.kind === 'status' && sk.sure) {
+        const put = sk.sure.filter((st) => this.statusTake(t, st) > 0);
+        hits.push({ target: t, amount: 0, note: put.length ? put.map((st) => this.inflictOn(t, st)).join('\n') : `${this.label(t)}には まったく きかない！` });
       } else if (sk.kind === 'status') {
         const st = sk.status!;
         const take = this.statusTake(t, st);
@@ -695,6 +729,12 @@ export class Battle {
         else if (sk.inflict && Math.random() < sk.inflict.chance * this.statusTake(t, sk.inflict.status) * this.statusSkill(b)) h.after = this.inflictOn(t, sk.inflict.status);
       }
     }
+    if (sk.sure && sk.kind !== 'status') {
+      for (const h of hits) {
+        if (h.miss || h.amount <= 0 || h.target.data.hp <= 0) continue;
+        h.after = sk.sure.map((st) => (this.statusTake(h.target, st) > 0 ? this.inflictOn(h.target, st) : `${this.label(h.target)}には ${STATUS_NAME[st]}が きかない！`)).join('\n');
+      }
+    }
     if (sk.drain) {
       const got = Math.min(b.stats.hp - b.data.hp, Math.floor(hits.reduce((n, h) => n + (h.miss ? 0 : h.amount), 0) / 2));
       if (got > 0) {
@@ -711,7 +751,7 @@ export class Battle {
     this.aftermath(b, defending, text, hits);
     this.afterFalls(b, hits, text);
     const fx: Step['fx'] = sk.kind === 'physical' ? 'blow' : sk.kind === 'magic' || sk.kind === 'mpdrain' ? 'magic' : sk.kind === 'heal' || sk.kind === 'cure' ? 'heal' : sk.kind === 'buff' ? 'buff' : 'status';
-    return { text, actor: b, fx, element: sk.element, skill: sk.id, hits };
+    return { text, actor: b, fx, element: this.shownEl ?? sk.element, skill: sk.id, hits };
   }
 
   private describe(h: Hit): string[] {
@@ -722,8 +762,8 @@ export class Battle {
     else if (h.amount > 0) out.push(`${n}に ${h.amount}の ダメージ！`);
     else if (h.amount < 0) out.push(`${n}の HPが ${-h.amount} かいふくした！`);
     else if (!h.note) out.push(`${n}には ダメージを あたえられない！`);
-    if (h.note && h.amount === 0) out.push(h.note);
-    if (h.after && !h.ko) out.push(h.after);
+    if (h.note && h.amount === 0) out.push(...h.note.split('\n'));
+    if (h.after && !h.ko) out.push(...h.after.split('\n'));
     if (h.ko) out.push(h.target.side === 'enemy' ? `${n}を たおした！` : `${n}は 力つきた…`);
     return out;
   }
@@ -829,12 +869,12 @@ export class Battle {
       gold += Math.floor((3 + e.data.level * 2) * (0.5 + r * 0.5));
     }
     const any = (id: string) => this.allies.some((b) => b.traits.has(id));
-    gold = Math.floor(gold * (any('greed2') ? 1.5 : any('greed') ? 1.2 : 1));
-    exp = Math.floor(exp * (any('scholar2') ? 1.5 : any('scholar') ? 1.2 : 1));
+    gold = Math.floor(gold * (any('houjou') ? 2 : any('greed2') ? 1.5 : any('greed') ? 1.2 : 1));
+    exp = Math.floor(exp * (any('houjou') ? 2 : any('scholar2') ? 1.5 : any('scholar') ? 1.2 : 1));
     return { exp, gold };
   }
   // 宝さがし・宝の目: how much likelier a drop is.
   get dropRate(): number {
-    return this.allies.some((b) => b.traits.has('treasure2')) ? 2 : this.allies.some((b) => b.traits.has('treasure')) ? 1.5 : 1;
+    return this.allies.some((b) => b.traits.has('houjou')) ? 2.5 : this.allies.some((b) => b.traits.has('treasure2')) ? 2 : this.allies.some((b) => b.traits.has('treasure')) ? 1.5 : 1;
   }
 }

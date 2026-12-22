@@ -1,6 +1,6 @@
 // The skill list page (tools/skills.html): every skill and trait, what learning it asks, and who learns it.
 // Bundled by tools/build-dex.mjs into one inline script; not part of the game.
-import { ELEMENT_NAME, FAMILY_NAME, KIT_MAX, STATUS_NAME, LEARN, SKILLS, SKILL_EVOLVE, SKILL_LOWER, SPECIES, SPECIES_BY_ID, STAT_NAME, TRAITS, TRAIT_EVOLVE, TRAIT_LOWER, VARIANTS, speciesSet, type Element, type Family, type Skill, type Species } from '../src/game/data';
+import { ELEMENT_NAME, FAMILY_NAME, KIT_MAX, STATUS_NAME, LEARN, SECRETS, SKILLS, SKILL_EVOLVE, SKILL_LOWER, SPECIES, SPECIES_BY_ID, STAT_NAME, TRAITS, TRAIT_EVOLVE, TRAIT_LOWER, VARIANTS, speciesSet, type Element, type Family, type Skill, type Species } from '../src/game/data';
 import { getSprite } from '../src/engine/Sprite';
 
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -8,21 +8,21 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const VAR = Object.fromEntries(VARIANTS.map((v) => [v.id, v]));
 const no = new Map(SPECIES.map((sp, i) => [sp.id, i + 1]));
 
-type Kind = Skill['kind'] | 'trait' | 'resist' | 'cost';
-const KIND: Record<Kind, string> = { physical: '体技', magic: '呪文', heal: '回復', cure: '治療', buff: '補助', debuff: '弱体', status: '状態', revive: '蘇生', mpdrain: 'MP吸収', trait: '体質', resist: '耐性', cost: '代償' };
+type Kind = Skill['kind'] | 'trait' | 'resist' | 'cost' | 'secret';
+const KIND: Record<Kind, string> = { physical: '体技', magic: '呪文', heal: '回復', cure: '治療', buff: '補助', debuff: '弱体', status: '状態', revive: '蘇生', mpdrain: 'MP吸収', trait: '体質', resist: '耐性', cost: '代償', secret: '秘伝' };
 const TARGET: Record<Skill['target'], string> = { enemy: '敵ひとり', enemies: '敵全体', ally: '味方ひとり', allies: '味方全員', self: '自分' };
 const EL = ELEMENT_NAME;
 const EL_CLS: Record<Element, string> = { none: '', fire: 'fire', ice: 'ice', bolt: 'bolt', wind: 'wind', earth: 'earth', dark: 'dark', heal: 'holy' };
 const STATUS = STATUS_NAME;
-const STARS = ['', '★', '★★', '★★★', '★★★★'];
+const STARS = ['', '★', '★★', '★★★', '★★★★', '秘伝'];
 // What element or status a trait is about (for the element filter).
 const elOf = (e: Entry): string | undefined => e.s?.element ?? (e.t?.res?.el ?? e.t?.master ?? e.t?.absorb ?? e.t?.pierce?.el);
 
 // Skills and traits in one list. A trait is shown like a skill with no MP and no target.
 interface Entry { id: string; name: string; desc: string; kind: Kind; s?: Skill; t?: (typeof TRAITS)[string]; signature?: string; mp: number }
 const list: Entry[] = [
-  ...Object.values(SKILLS).map((s) => ({ id: s.id, name: s.name, desc: s.desc, kind: s.kind as Kind, s, signature: s.signature, mp: s.mp })),
-  ...Object.values(TRAITS).map((t) => ({ id: t.id, name: t.name, desc: t.desc, kind: (t.res ? 'resist' : t.cost ? 'cost' : 'trait') as Kind, t, mp: 0 })),
+  ...Object.values(SKILLS).map((s) => ({ id: s.id, name: s.name, desc: s.desc, kind: (s.secret ? 'secret' : s.kind) as Kind, s, signature: s.signature, mp: s.mp })),
+  ...Object.values(TRAITS).map((t) => ({ id: t.id, name: t.name, desc: t.desc, kind: (t.secret ? 'secret' : t.res ? 'resist' : t.cost ? 'cost' : 'trait') as Kind, t, mp: 0 })),
 ];
 const byId = new Map(list.map((e) => [e.id, e]));
 const order = new Map(list.map((s, i) => [s.id, i]));
@@ -48,6 +48,7 @@ const nameOf = (id: string) => byId.get(id)!.name;
 const learnLine = (e: Entry) => {
   const r = LEARN[e.id];
   const star = `<span class="star t${r.tier}">${STARS[r.tier]}</span>`;
+  if (SECRETS[e.id]) return `<span class="lr">${star} <b>Lv${r.lv}</b> か <b>${STAT_NAME[r.stat]} ${r.need}</b> ＋ つぎの ものを もっている<br>${SECRETS[e.id].from.map((g) => `・${g.map((x) => esc(nameOf(x))).join(' / ')}`).join('<br>')}</span>`;
   return LOWER(e.id) ? `<span class="lr">${star} 習得: ${esc(nameOf(LOWER(e.id)))}から 進化（直接なら Lv${r.lv} か ${STAT_NAME[r.stat]} ${r.need}）</span>` : `<span class="lr">${star} 習得: <b>Lv${r.lv}</b> か <b>${STAT_NAME[r.stat]} ${r.need}</b></span>`;
 };
 const evoLine = (e: Entry) => {
@@ -65,13 +66,13 @@ function power(e: Entry): string {
   switch (s.kind) {
     case 'physical': return s.selfDestruct ? 'のこりHPと 同じ ダメージを 敵全体に（自分は たおれる）' : `ふつうの攻撃の ${s.power}倍${s.hits ? ` ×${s.hits}回` : ''}${s.useDef ? '（守りの力で）' : ''}`;
     case 'cure': return '毒・眠り・まひ・こんらん・ふうじを なおす';
-    case 'debuff': return s.buff === 'atk' ? '攻撃が さがる（3ターン）' : s.buff === 'agi' ? '素早さが さがる（3ターン）' : '守りが さがる（3ターン）';
+    case 'debuff': return s.buffs ? '攻撃・守り・素早さが さがる（3ターン）' : s.buff === 'atk' ? '攻撃が さがる（3ターン）' : s.buff === 'agi' ? '素早さが さがる（3ターン）' : '守りが さがる（3ターン）';
     case 'magic': return `威力 ${s.power}${s.breath ? '（こうげきの 力で ふえる）' : ''}`;
     case 'mpdrain': return `MPを ${s.power}ほど すいとる（賢さで ふえる）`;
     case 'heal': return s.power >= 9999 ? 'HPを ぜんぶ 回復' : `回復量 ${s.power}（賢さで ふえる）`;
-    case 'status': return `基本の成功率 ${Math.round(s.power * 100)}%（賢さの差で 変わる）`;
+    case 'status': return s.sure ? 'かならず きまる（無効の 相手は のぞく）' : `基本の成功率 ${Math.round(s.power * 100)}%（賢さの差で 変わる）`;
     case 'revive': return `HPの ${Math.round(s.power * 100)}%で 生きかえる`;
-    case 'buff': return s.buff === 'atk' ? '攻撃が上がる' : s.buff === 'mdef' ? 'うける 呪文が へる' : s.buff === 'agi' ? '素早さが上がる' : s.buff === 'regen' ? '5ターン HPが 1/10ずつ 回復' : '守りが上がる';
+    case 'buff': return s.buffs ? '攻撃・守り・素早さが 上がる（3ターン）' : s.buff === 'atk' ? '攻撃が上がる' : s.buff === 'mdef' ? 'うける 呪文が へる' : s.buff === 'agi' ? '素早さが上がる' : s.buff === 'regen' ? '5ターン HPが 1/10ずつ 回復' : '守りが上がる';
   }
 }
 function traits(e: Entry): string[] {
@@ -83,13 +84,13 @@ function traits(e: Entry): string[] {
     if (tr?.status) t.push(`<span class="tr">${STATUS[tr.status]}</span>`);
     if (e.t?.master) t.push(`<span class="el ${EL_CLS[e.t.master]}">${EL[e.t.master]}</span>`);
     if (e.t?.absorb) t.push(`<span class="el ${EL_CLS[e.t.absorb]}">${EL[e.t.absorb]}</span>`);
-    if (e.t?.pierce) t.push(`<span class="el ${EL_CLS[e.t.pierce.el]}">${EL[e.t.pierce.el]}</span>`, `<span class="tr">貫通+${e.t.pierce.pct}%</span>`);
+    if (e.t?.pierce) t.push(`<span class="el ${EL_CLS[e.t.pierce.el]}">${EL[e.t.pierce.el]}</span>`, '<span class="tr">貫通</span>');
     const st = e.t?.fang ?? e.t?.body;
     if (st) t.push(`<span class="tr">${Math.round(st.chance * 100)}%で${STATUS[st.status]}</span>`);
     return t;
   }
-  if (s.element && s.element !== 'none') t.push(`<span class="el ${EL_CLS[s.element]}">${EL[s.element]}</span>`);
-  if (s.status) t.push(`<span class="tr">${STATUS[s.status]}</span>`);
+  for (const el of s.elements ?? (s.element && s.element !== 'none' ? [s.element] : [])) t.push(`<span class="el ${EL_CLS[el]}">${EL[el]}</span>`);
+  for (const st of s.sure ?? (s.status ? [s.status] : [])) t.push(`<span class="tr">${s.sure ? '必ず' : ''}${STATUS[st]}</span>`);
   if (s.inflict) t.push(`<span class="tr">${Math.round(s.inflict.chance * 100)}%で${STATUS[s.inflict.status]}</span>`);
   if (s.drain) t.push('<span class="tr">吸収</span>');
   if (s.hits) t.push(`<span class="tr">${s.hits}回攻撃</span>`);
@@ -121,15 +122,17 @@ const io = new IntersectionObserver((ents) => {
   }
 }, { rootMargin: '300px' });
 
-$('total').textContent = String(list.length);
+const open = list.filter((e) => e.kind !== 'secret');
+$('total').textContent = String(open.length);
+$('nsec').textContent = String(list.length - open.length);
 $('nsig').textContent = String(list.filter((s) => s.signature).length);
 $('nup').textContent = String(list.filter((s) => LOWER(s.id)).length);
-$('ntr').textContent = String(Object.keys(TRAITS).length);
-$('nsk').textContent = String(Object.keys(SKILLS).length);
+$('ntr').textContent = String(open.filter((e) => e.t).length);
+$('nsk').textContent = String(open.filter((e) => e.s).length);
 $('kmax').textContent = String(KIT_MAX);
 
 const kind = $<HTMLSelectElement>('kind');
-kind.innerHTML += (Object.keys(KIND) as Kind[]).map((k) => `<option value="${k}">${KIND[k]}</option>`).join('');
+kind.innerHTML += (Object.keys(KIND) as Kind[]).map((k) => `<option value="${k}">${KIND[k]}${k === 'secret' ? '（ネタバレ）' : ''}</option>`).join('');
 const fam = $<HTMLSelectElement>('fam');
 fam.innerHTML += (Object.keys(FAMILY_NAME) as Family[]).map((f) => `<option value="${f}">${FAMILY_NAME[f]}が おぼえる</option>`).join('');
 
@@ -139,7 +142,7 @@ const render = () => {
   const k = kind.value, tg = $<HTMLSelectElement>('tgt').value, el = $<HTMLSelectElement>('el').value, f = fam.value, sort = $<HTMLSelectElement>('sort').value;
   let shown = list.filter((s) =>
     (!q || s.name.includes(q) || s.desc.includes(q) || learners.get(s.id)!.some(([sp]) => sp.name.includes(q))) &&
-    (!k || s.kind === k) &&
+    (k ? s.kind === k : s.kind !== 'secret') &&
     (!tg || (tg === 'sig' ? !!s.signature : tg === 'common' ? !s.signature : tg === 'up' ? !!LOWER(s.id) : s.s?.target === tg)) &&
     (!el || (el === 'none' ? !elOf(s) || elOf(s) === 'none' : el === 'st' ? !!(s.s?.status || s.s?.inflict || s.t?.res?.status || s.t?.fang || s.t?.body) : elOf(s) === el)) &&
     (!f || learners.get(s.id)!.some(([sp]) => sp.family === f)));
@@ -157,7 +160,7 @@ const render = () => {
         <span class="ds">${esc(s.desc)}</span>
         ${learnLine(s)}
         ${evoLine(s)}
-        <span class="who"><span class="faces">${pics.map(([sp]) => `<canvas data-id="${sp.id}" title="${esc(sp.name)}"></canvas>`).join('')}</span><small>${who.length}種が おぼえる ▶</small></span>
+        <span class="who"><span class="faces">${pics.map(([sp]) => `<canvas data-id="${sp.id}" title="${esc(sp.name)}"></canvas>`).join('')}</span><small>${SECRETS[s.id] ? 'だれでも ひらめく' : `${who.length}種が おぼえる ▶`}</small></span>
       </button>`;
     }).join('')
     : '<p class="empty">条件に あう とくぎ・体質は ありません。</p>';
@@ -188,8 +191,8 @@ grid.addEventListener('click', (e) => {
     <p>${esc(s.desc)}</p>
     <p>${learnLine(s)}</p>
     <p>${evoLine(s)}</p>
-    <p class="note">${s.signature ? `${s.signature}の変種だけが おぼえます。配合で 受けつげるのも 子が ${s.signature}の変種の ときだけです。` : `レベル${LEARN[s.id].lv}に なるか、${STAT_NAME[LEARN[s.id].stat]}が ${LEARN[s.id].need}に とどくと おぼえます（どちらも レベル2から）。配合では、親が おぼえていた もの・親の種族が おぼえる ものを 子が 成長して おぼえます。両親とも おぼえていれば 子は 生まれた ときから 持っています。`}${LOWER(s.id) ? ` 片方の親だけが 持っていた ときは もとの ${esc(nameOf(LOWER(s.id)))}から おぼえなおします。` : ''}</p>
-    <h3>おぼえる モンスター（${who.length}種）</h3>
+    <p class="note">${SECRETS[s.id] ? '材料の 技・体質を ぜんぶ もった 状態で、レベルか 能力値の 条件を みたすと ひらめきます（進化したものでも よい）。親が もっていれば、子は 材料が なくても レベルか 能力値の 条件だけで おぼえます。両親とも もっていれば、生まれた ときから もっています。' : s.signature ? `${s.signature}の変種だけが おぼえます。配合で 受けつげるのも 子が ${s.signature}の変種の ときだけです。` : `レベル${LEARN[s.id].lv}に なるか、${STAT_NAME[LEARN[s.id].stat]}が ${LEARN[s.id].need}に とどくと おぼえます（どちらも レベル2から）。配合では、親が おぼえていた もの・親の種族が おぼえる ものを 子が 成長して おぼえます。両親とも おぼえていれば 子は 生まれた ときから 持っています。`}${LOWER(s.id) ? ` 片方の親だけが 持っていた ときは もとの ${esc(nameOf(LOWER(s.id)))}から おぼえなおします。` : ''}</p>
+    <h3>おぼえる モンスター${SECRETS[s.id] ? '：材料を そろえた モンスターなら だれでも' : `（${who.length}種）`}</h3>
     <p class="fams">${fams.map(([f, n]) => `${FAMILY_NAME[f]} ${n}`).join('　')}</p>
     <ul class="lw">${who.map(([sp, lv]) => `<li><canvas data-id="${sp.id}"></canvas><b>${esc(sp.name)}</b><span>${FAMILY_NAME[sp.family]} ${'★'.repeat(sp.rank)}${sp.variant ? ` ・${VAR[sp.variant].label}` : ''}</span><em>${lv ? `Lv${lv}` : 'うまれつき'}</em></li>`).join('')}</ul>`;
   $('dbody').querySelectorAll<HTMLCanvasElement>('canvas').forEach((c) => io.observe(c));
