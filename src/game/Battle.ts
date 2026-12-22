@@ -25,6 +25,7 @@ export interface Battler {
   agiDown: number;
   regenT: number; // さいせいのいのり: turns left
   traits: Set<string>; // its 体質
+  rise?: boolean; // 不死鳥の魂: about to rise again
   braced: number; // times くいしばり/不屈 was used
 }
 
@@ -219,6 +220,13 @@ export class Battle {
         steps.push({ text: [`${this.label(b)}の 王の威光！ ${b.side === 'ally' ? '敵' : 'こちら'}の 攻撃と 守りが さがった！`], actor: b, fx: 'none' });
       }
     }
+    if (this.turn === 1) {
+      for (const b of [...this.allies, ...this.enemies]) {
+        if (!b.traits.has('ryuuouKago') || b.data.hp <= 0) continue;
+        for (const f of this.alive(b.side)) f.defUp = f.agiUp = 3;
+        steps.push({ text: [`${this.label(b)}の 竜王の加護！ ${b.side === 'ally' ? 'こちら' : '敵'}の 守りと 素早さが あがった！`], actor: b, fx: 'none' });
+      }
+    }
     type Planned = { b: Battler; act: Action; speed: number };
     const plan: Planned[] = [];
     if (!opening || (typeof opening === 'object' && 'item' in opening)) for (const b of this.alive('ally')) plan.push({ b, act: orders.get(b.data.uid) ?? this.choose(b), speed: 0 });
@@ -250,6 +258,7 @@ export class Battle {
         if (b.confuse <= 0) steps.push({ text: [`${this.label(b)}は われに かえった！`], actor: b, fx: 'none' });
         else if (Math.random() < 0.5) {
           steps.push(this.confused(b, defending));
+          this.risen(steps);
           const out = this.outcome();
           if (out !== 'none') return { steps, outcome: out };
           continue;
@@ -261,14 +270,16 @@ export class Battle {
         continue;
       }
       steps.push(this.perform(b, act, defending));
+      this.risen(steps);
       let out = this.outcome();
       if (out !== 'none') return { steps, outcome: out };
       // れんぞく行動: now and then it moves again.
-      const again = b.traits.has('kageboushi') ? 0.7 : b.traits.has('double2') ? 0.4 : b.traits.has('double') ? 0.2 : 0;
+      const again = b.traits.has('raisoku') ? 1 : b.traits.has('kageboushi') ? 0.7 : b.traits.has('double2') ? 0.4 : b.traits.has('double') ? 0.2 : 0;
       if (b.data.hp > 0 && b.sleep <= 0 && b.paralyze <= 0 && Math.random() < again) {
         const step = this.perform(b, this.choose(b), defending);
         step.text.unshift(`${this.label(b)}は もういちど うごいた！`);
         steps.push(step);
+        this.risen(steps);
         out = this.outcome();
         if (out !== 'none') return { steps, outcome: out };
       }
@@ -326,7 +337,23 @@ export class Battle {
       }
       if (hits.length) steps.push({ text: [`いやしの オーラが ${side === 'ally' ? 'みかた' : '敵'}を つつむ。`], fx: 'none', hits });
     }
+    // 天の宝玉: the whole side gets some MP back.
+    for (const side of ['ally', 'enemy'] as Side[]) {
+      const team = this.alive(side);
+      if (team.some((x) => x.traits.has('houju'))) for (const x of team) x.data.mp = Math.max(x.data.mp, Math.min(x.stats.mp, x.data.mp + Math.max(1, Math.floor(x.stats.mp / 10))));
+    }
     return { steps, outcome: this.outcome() };
+  }
+
+  // 不死鳥の魂: one brought down this action stands up again with half its HP.
+  private risen(steps: Step[]): void {
+    for (const b of [...this.allies, ...this.enemies]) {
+      if (!b.rise) continue;
+      b.rise = false;
+      const got = Math.max(0, Math.floor(b.stats.hp / 2) - b.data.hp);
+      b.data.hp += got;
+      steps.push({ text: [`${this.label(b)}は 炎の中から よみがえった！`], fx: 'heal', element: 'fire', hits: [{ target: b, amount: -got }] });
+    }
   }
 
   private outcome(): Outcome {
@@ -343,7 +370,8 @@ export class Battle {
   }
 
   private attackPower(b: Battler, sk?: Skill): number {
-    const base = sk?.useDef ? b.stats.def : b.stats.atk;
+    let base = sk?.useDef ? b.stats.def : b.stats.atk;
+    if (b.traits.has('kishin')) base += 0.35 * (sk?.useDef ? b.stats.atk : b.stats.def);
     return base * (b.atkUp > 0 ? 1.4 : 1) * (b.atkDown > 0 ? 0.7 : 1) * (b.traits.has('bushin') ? 1.7 : b.traits.has('powerUp2') ? 1.4 : b.traits.has('powerUp') ? 1.2 : 1);
   }
   private has(b: Battler, st: StatusId): boolean {
@@ -376,6 +404,8 @@ export class Battle {
     let k = this.turn === 1 && t.traits.has('foresight') ? 0.5 : 1;
     const team = this.alive(t.side);
     k *= team.some((x) => x.traits.has('ikou')) ? 0.75 : team.some((x) => x.traits.has('guardAura')) ? 0.9 : 1;
+    if (magic && team.some((x) => x.traits.has('houju'))) k *= 0.7;
+    if (t.traits.has('ougon')) k *= 0.5;
     if (el && el !== 'none' && t.traits.has('elemGuard')) k *= 0.85;
     if (!magic && t.traits.has('berserk')) k *= 1.2;
     if (t.traits.has('reckless')) k *= 1.35;
@@ -386,6 +416,7 @@ export class Battle {
     let k = !magic && b.traits.has('berserk') ? 1.3 : 1;
     if (b.traits.has('reckless')) k *= 1.35;
     if (b.traits.has('lifeBurn')) k *= 1.5;
+    if (b.traits.has('haou')) k *= 2;
     if (b.traits.has('saint')) k *= 0.5;
     if (b.traits.has('coward')) k *= 0.8;
     if (b.traits.has('giantKiller')) k *= 1 + 0.15 * Math.max(0, speciesOf(t.data).rank - speciesOf(b.data).rank);
@@ -553,6 +584,12 @@ export class Battle {
   }
 
   private apply(t: Battler, dmg: number, note?: string): Hit {
+    if (dmg >= t.data.hp && t.data.hp > 0 && t.traits.has('fushi') && (t.rise || t.braced < 2)) {
+      if (!t.rise) t.braced++;
+      t.rise = true;
+      dmg = t.data.hp - 1;
+      note = `${this.label(t)}は ほのおに つつまれた…！`;
+    }
     // くいしばり: once a battle it holds on with 1 HP.
     const holds = t.traits.has('fujimi') ? 3 : t.traits.has('tough2') ? 2 : t.traits.has('tough') ? 1 : 0;
     if (dmg >= t.data.hp && t.data.hp > 1 && t.braced < holds) {

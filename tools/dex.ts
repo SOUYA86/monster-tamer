@@ -1,6 +1,6 @@
 // The monster list page (tools/dex.html): built from the game's own data and voxel models.
 // Bundled by tools/build-dex.mjs into one inline script; not part of the game.
-import { AREAS, ELEMENT_NAME, FAMILY_NAME, FAMILY_RECIPES, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, TRAITS, TRAIT_EVOLVE, VARIANTS, KIT_MAX, LEARN, STAT_NAME as LSTAT, resistOf, speciesSet, type Element, type Family, type Species } from '../src/game/data';
+import { AREAS, ELEMENT_NAME, FAMILY_NAME, FAMILY_RECIPES, SECRETS, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, TRAITS, TRAIT_EVOLVE, VARIANTS, KIT_MAX, LEARN, STAT_NAME as LSTAT, resistOf, speciesSet, type Element, type Family, type Species } from '../src/game/data';
 import { getSprite } from '../src/engine/Sprite';
 
 const EL: Record<Element, string> = ELEMENT_NAME;
@@ -129,6 +129,7 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
         if (TRAITS[id]) { const t = TRAITS[id]; const up = TRAIT_EVOLVE[id]; return `<li class="tr"><span>${when}</span><b>〈${esc(t.name)}〉</b><em>体質</em><small>${esc(t.desc)}${alt}${up ? `<br><span class="evo">Lv${up[0]}で ${esc(TRAITS[up[1]].name)}に 進化</span>` : ''}</small></li>`; }
         const s = SKILLS[id]; const up = SKILL_EVOLVE[id]; return `<li class="${s.signature ? 'sig' : ''}"><span>${when}</span><b>${esc(s.name)}</b><em>MP${s.mp}</em><small>${s.signature ? `【${s.signature}の変種 専用】 ` : ''}${esc(s.desc)}${alt}${up ? `<br><span class="evo">Lv${up[0]}で ${esc(SKILLS[up[1]].name)}に 進化</span>` : ''}</small></li>`;
       }).join('')}</ul>
+      ${Object.values(SECRETS).some((x) => x.only === sp.id) ? '<p class="hint">★5の あかし：この 種族だけが ひらめく 秘伝が あります。</p>' : ''}
       <h3>耐性（生まれつき）</h3>
       <p>${elems(sp) || 'とくに なし'}</p>
       <h3>出会える 場所</h3>
