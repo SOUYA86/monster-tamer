@@ -133,7 +133,7 @@ export class Battle {
       if (heal) return { kind: 'skill', skill: heal.id, target: weakest };
     }
     if (tactic !== 'save' && tactic !== 'heal' || (tactic === 'heal' && Math.random() < 0.3)) {
-      const offense = usable.filter((sk) => sk.kind !== 'heal' && sk.kind !== 'revive' && sk.kind !== 'cure' && (!sk.selfDestruct || b.data.hp < b.stats.hp * 0.3) && ((sk.kind !== 'buff' && sk.kind !== 'debuff') || Math.random() < 0.25));
+      const offense = usable.filter((sk) => sk.kind !== 'heal' && sk.kind !== 'revive' && sk.kind !== 'cure' && sk.kind !== 'field' && (!sk.selfDestruct || b.data.hp < b.stats.hp * 0.3) && ((sk.kind !== 'buff' && sk.kind !== 'debuff') || Math.random() < 0.25));
       const chance = tactic === 'attack' ? 0.55 : 0.4;
       if (offense.length && Math.random() < chance) {
         // Prefer a skill hitting all foes when there are several, and one the target is weak to.

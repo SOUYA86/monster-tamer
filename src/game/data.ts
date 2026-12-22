@@ -29,7 +29,7 @@ export interface Skill {
   name: string;
   mp: number;
   target: SkillTarget;
-  kind: 'physical' | 'magic' | 'heal' | 'buff' | 'debuff' | 'status' | 'cure' | 'revive' | 'mpdrain';
+  kind: 'physical' | 'magic' | 'heal' | 'buff' | 'debuff' | 'status' | 'cure' | 'revive' | 'mpdrain' | 'field';
   power: number; // physical: multiplier of a normal blow; magic/heal: base amount; status: the chance
   element?: Element;
   status?: StatusId;
@@ -50,11 +50,17 @@ export interface Skill {
   buffs?: Array<'atk' | 'def' | 'agi'>; // buff/debuff: all of these at once
   cures?: boolean; // heal: cures every status too
   secret?: true; // 秘伝: see SECRETS
+  field?: 'call' | 'lure' | 'hush' | 'haste'; // field: what it does outside a battle (Outing.ts), for `power` steps
   signature?: string; // learned only by this kind of variant (its label)
   desc: string;
 }
 
 export const SKILLS: Record<string, Skill> = {
+  // 探索の 特技（たたかいの 外で つかう）
+  yobiyose: { id: 'yobiyose', name: 'よびよせ', mp: 4, target: 'self', kind: 'field', power: 0, field: 'call', desc: '【探索】その場に まものを よびよせて すぐに たたかう' },
+  zawameki: { id: 'zawameki', name: 'ざわめき', mp: 5, target: 'self', kind: 'field', power: 80, field: 'lure', desc: '【探索】80歩の あいだ まものに 3倍 出会いやすくなる' },
+  shinobi: { id: 'shinobi', name: 'しのびあし', mp: 6, target: 'self', kind: 'field', power: 80, field: 'hush', desc: '【探索】80歩の あいだ まものに 出会わなくなる' },
+  oikaze: { id: 'oikaze', name: 'おいかぜ', mp: 6, target: 'self', kind: 'field', power: 120, field: 'haste', desc: '【探索】120歩の あいだ 歩く 速さが 1.6倍になる' },
   bite: { id: 'bite', name: 'かみくだき', mp: 2, target: 'enemy', kind: 'physical', power: 1.4, desc: '強くかみつく' },
   rush: { id: 'rush', name: 'すてみの突進', mp: 4, target: 'enemy', kind: 'physical', power: 2.1, recoil: 0.2, desc: '大ダメージ。反動を受ける' },
   sweep: { id: 'sweep', name: 'なぎはらい', mp: 5, target: 'enemies', kind: 'physical', power: 0.75, desc: '敵全体を攻撃' },
@@ -381,6 +387,14 @@ export const TRAITS: Record<string, Trait> = {
   greed2: { id: 'greed2', name: '大がめつさ', desc: '勝ったとき もらえる ゴールドが 5割 ふえる' },
   treasure: { id: 'treasure', name: '宝さがし', desc: 'まものが アイテムを おとす 確率が 1.5倍' },
   treasure2: { id: 'treasure2', name: '宝の目', desc: 'まものが アイテムを おとす 確率が 2倍' },
+  // 探索で 役立つ 体質（仲間の だれかが もっていれば 効く。同じものは 重ならない）
+  noisy: { id: 'noisy', name: 'にぎやか', desc: '【探索】まものに 1.5倍 出会いやすくなる' },
+  noisy2: { id: 'noisy2', name: '挑発の気配', desc: '【探索】まものに 2倍 出会いやすくなる' },
+  stealth: { id: 'stealth', name: 'ひそやか', desc: '【探索】まものに 出会う 確率が 半分になる' },
+  stealth2: { id: 'stealth2', name: '気配断ち', desc: '【探索】まものに 出会う 確率が 1/4になる' },
+  strider: { id: 'strider', name: '健脚', desc: '【探索】歩く 速さが 1.25倍になる' },
+  strider2: { id: 'strider2', name: '韋駄天', desc: '【探索】歩く 速さが 1.5倍になる' },
+  sandkeep: { id: 'sandkeep', name: '砂時計の友', desc: '【探索】かぎの ダンジョンの 砂の へりが 2割 おそくなる' },
   // 秘伝の 体質（SECRETS）
   enpyou: { id: 'enpyou', name: '炎氷の加護', desc: '炎と 氷の 両方が 無効になる', secret: true, grants: ['null_fire', 'null_ice'] },
   fuurai: { id: 'fuurai', name: '風雷の加護', desc: '風と 雷の 両方が 無効になる', secret: true, grants: ['null_wind', 'null_bolt'] },
@@ -452,6 +466,9 @@ export const TRAIT_EVOLVE: Record<string, [level: number, upper: string]> = {
   ...Object.fromEntries(['poison', 'sleep', 'paralyze', 'confuse', 'seal'].map((st) => [`res_${st}`, [34, `null_${st}`]])),
   ...Object.fromEntries(['fire', 'ice', 'bolt', 'wind', 'earth', 'dark', 'heal'].map((el) => [`pierce_${el}`, [46, `pierce2_${el}`]])),
   scholar: [36, 'scholar2'],
+  noisy: [30, 'noisy2'],
+  stealth: [30, 'stealth2'],
+  strider: [30, 'strider2'],
   greed: [36, 'greed2'],
   treasure: [36, 'treasure2'],
 };
@@ -1451,7 +1468,7 @@ export function areaAt(a: Area, lv?: number): Area {
   const L = Math.max(8, Math.min(90, lv));
   const b = a.boss;
   return {
-    ...a, levels: [Math.max(1, L - 3), L + 1], wildPlus: Math.round(Math.min(0, -18 + Math.max(0, L - 30) * 0.4)),
+    ...a, levels: [Math.max(1, L - 3), L + 3], wildPlus: Math.round(-20 + Math.max(0, L - 25) * 0.3),
     boss: { ...b, level: L + 3, plus: b.plus + Math.round(Math.max(0, L - 25) * 0.5), minionPlus: b.plus + Math.round(Math.max(0, L - 25) * 0.4), hp: Math.max(0, L - 20) * 14, minions: b.minions.map(([id]) => [id, L]) },
   };
 }
@@ -1643,6 +1660,18 @@ const LEARN_TABLE: Array<[id: string, tier: number, lv: number, stat: StatKey]> 
   // 戦いの あとに 役立つ 体質
   ['scholar', 1, 5, 'wis'], ['treasure', 1, 6, 'agi'],
 ];
+// What is of use on the road, not in a battle. These are not dealt with the rest but come on top, to some species
+// (FIELD_LINES), and so take nothing from what those fight with.
+const FIELD_TABLE: typeof LEARN_TABLE = [
+  ['yobiyose', 1, 8, 'wis'], ['zawameki', 1, 8, 'wis'], ['shinobi', 1, 9, 'agi'], ['oikaze', 2, 12, 'agi'],
+  ['noisy', 1, 7, 'hp'], ['stealth', 1, 8, 'agi'], ['strider', 2, 12, 'agi'], ['sandkeep', 2, 16, 'wis'],
+];
+const FIELD_LINES: Record<Family, string[]> = {
+  slime: ['zawameki', 'shinobi', 'sandkeep'], beast: ['strider', 'noisy', 'yobiyose'], flyer: ['oikaze', 'strider', 'oikaze'],
+  plant: ['zawameki', 'stealth', 'sandkeep'], bug: ['noisy', 'stealth', 'zawameki'], water: ['oikaze', 'sandkeep', 'shinobi'],
+  spirit: ['stealth', 'shinobi', 'yobiyose'], material: ['sandkeep', 'noisy', 'strider'], fiend: ['yobiyose', 'noisy', 'shinobi'],
+  dragon: ['strider', 'yobiyose', 'oikaze'],
+};
 // A stronger tier asks for more of the stat than a monster good at it has at that level.
 // (5: 秘伝; 6: the ★5's own, whose stats are far above the rest)
 const TIER_NEED = [1, 1, 1.08, 1.18, 1.3, 1.35, 2];
@@ -1653,7 +1682,7 @@ function needAt(stat: StatKey, lv: number, tier: number): number {
   return Math.floor(STAT_REF[stat] * (1 + GROWTH[stat] * (lv - 1)) * TIER_NEED[tier]);
 }
 export const LEARN: Record<string, LearnReq> = {};
-for (const [id, tier, lv, stat] of LEARN_TABLE) LEARN[id] = { lv, stat, tier, need: needAt(stat, lv, tier) };
+for (const [id, tier, lv, stat] of [...LEARN_TABLE, ...FIELD_TABLE]) LEARN[id] = { lv, stat, tier, need: needAt(stat, lv, tier) };
 // An upper form (reached by growing) asks for its growing level, and the same stat as the form below it.
 for (const [evo, lowerOf] of [[SKILL_EVOLVE, rootSkill], [TRAIT_EVOLVE, rootTrait]] as const) {
   for (const [lo, [lv, up]] of Object.entries(evo)) {
@@ -1852,6 +1881,14 @@ function dealSets(): void {
       used.set(best.to, (used.get(best.to) ?? 0) + 1);
       set[best.at] = best.to;
     }
+    set.splice(1, set.length, ...set.slice(1).sort((a, b) => LEARN[a].lv - LEARN[b].lv));
+  }
+  // One in three has something for the road besides (where there is room for it among its eight).
+  for (const sp of SPECIES) {
+    const h = hashStr(sp.id + ':road');
+    const set = setCache.get(sp.id)!;
+    if (h % 3 || set.length >= KIT_MAX) continue;
+    set.push(FIELD_LINES[sp.family][Math.floor(h / 3) % 3]);
     set.splice(1, set.length, ...set.slice(1).sort((a, b) => LEARN[a].lv - LEARN[b].lv));
   }
 }
