@@ -150,8 +150,8 @@ export function learnNew(m: MonsterData, auto = false): string[] {
 function readyArt(m: MonsterData, st: Stats): string | undefined {
   const lines = new Set(m.known!.map(lineOf));
   return Object.keys(SECRETS)
-    .filter((id) => !lines.has(id) && !m.pool!.includes(id) && !m.arts?.includes(id) && SECRETS[id].from.every((g) => g.some((x) => lines.has(x))) && meets(m, id, st))
-    .sort((a, b) => LEARN[a].lv - LEARN[b].lv)[0];
+    .filter((id) => (!SECRETS[id].only || SECRETS[id].only === m.species) && !lines.has(id) && !m.pool!.includes(id) && !m.arts?.includes(id) && SECRETS[id].from.every((g) => g.some((x) => lines.has(x))) && meets(m, id, st))
+    .sort((a, b) => Number(!!SECRETS[b].only) - Number(!!SECRETS[a].only) || LEARN[a].lv - LEARN[b].lv)[0];
 }
 
 // The player's choice for something waiting to be learned: drop `drop` (one it has, or `id` itself) to make room.

@@ -222,6 +222,15 @@ export const SKILLS: Record<string, Skill> = {
   fushichou: { id: 'fushichou', name: 'ふしちょうのうた', mp: 18, target: 'ally', kind: 'revive', power: 1, element: 'heal', secret: true, desc: '力つきた 味方を HP満タンで 生きかえらせる' },
   senjin: { id: 'senjin', name: 'せんじんのうた', mp: 12, target: 'allies', kind: 'buff', power: 0, buff: 'atk', buffs: ['atk', 'def', 'agi'], secret: true, desc: '味方全員の 攻撃・守り・素早さを いちどに 上げる' },
   horobi: { id: 'horobi', name: 'ほろびのうた', mp: 12, target: 'enemies', kind: 'debuff', power: 0, buff: 'atk', buffs: ['atk', 'def', 'agi'], secret: true, desc: '敵全体の 攻撃・守り・素早さを いちどに さげる' },
+  // ★5だけが ひらめく 秘伝
+  kyomu: { id: 'kyomu', name: 'きょむのやみ', mp: 26, target: 'enemies', kind: 'magic', power: 112, element: 'dark', sure: ['seal'], secret: true, desc: '虚無の 闇で 敵全体を のみこみ かならず とくぎを ふうじる（無効の 相手は のぞく）' },
+  shikkoku: { id: 'shikkoku', name: 'しっこくのさばき', mp: 14, target: 'enemy', kind: 'physical', power: 2.3, element: 'dark', crit: true, drain: true, secret: true, desc: '漆黒の 一太刀。かならず かいしんの いちげきになり あたえた ダメージの 半分 回復する' },
+  maraiu: { id: 'maraiu', name: 'まおうのらいう', mp: 26, target: 'enemies', kind: 'magic', power: 112, element: 'bolt', elements: ['bolt', 'dark'], inflict: { status: 'paralyze', chance: 0.35 }, secret: true, desc: '闇の 雷雨を よぶ。雷と闇の きくほうで ダメージ。ときどき まひさせる' },
+  daihyoukai: { id: 'daihyoukai', name: 'だいひょうかい', mp: 22, target: 'enemies', kind: 'magic', power: 98, element: 'ice', breath: true, inflict: { status: 'sleep', chance: 0.35 }, secret: true, desc: 'すべてを とざす 氷の 息。ときどき 敵を こおりづけにする。こうげきの 力で 威力が きまる' },
+  taiko: { id: 'taiko', name: 'たいこのごうか', mp: 24, target: 'enemies', kind: 'magic', power: 115, element: 'fire', breath: true, secret: true, desc: '古の 時代の 炎を よびさます 息。こうげきの 力で 威力が きまる' },
+  agito: { id: 'agito', name: 'ぼうくんのあぎと', mp: 14, target: 'enemy', kind: 'physical', power: 5, pierce: true, secret: true, desc: '暴君の あごで かみくだく。相手の 守りを つらぬく' },
+  daifunka: { id: 'daifunka', name: 'だいふんか', mp: 22, target: 'enemies', kind: 'physical', power: 3.6, element: 'fire', elements: ['fire', 'earth'], secret: true, desc: '背中の 火山が 噴火し 敵全体を 攻撃。炎と土の きくほうで ダメージ' },
+  hoshifuru: { id: 'hoshifuru', name: 'ほしふるよる', mp: 30, target: 'enemies', kind: 'magic', power: 115, element: 'heal', elements: ['fire', 'ice', 'bolt', 'wind', 'earth', 'dark', 'heal'], first: true, secret: true, desc: '夜空の 星を ふらせる。かならず 先手をとり 敵ごとに いちばん きく 属性で ダメージ' },
 };
 
 // --- 特技の進化 ----------------------------------------------------------------------------
@@ -392,6 +401,14 @@ export const TRAITS: Record<string, Trait> = {
   jibo: { id: 'jibo', name: '慈母の祈り', desc: '回復の 量が 8割 ふえ ターンの おわりに 味方全員の HPが 1/8 回復する', secret: true },
   ikou: { id: 'ikou', name: '王の威光', desc: '戦いの はじめに 敵全員の 攻撃と 守りを さげ 味方全員が うける ダメージが 1/4 へる', secret: true },
   houjou: { id: 'houjou', name: '豊穣の申し子', desc: '勝ったとき もらえる 経験値と ゴールドが 2倍 アイテムは 2.5倍 おちやすい', secret: true },
+  // ★5だけが めざめる 秘伝の 体質
+  ougon: { id: 'ougon', name: '黄金の体', desc: 'うける すべての ダメージが 半分になり 状態異常にも かからない', secret: true, grants: ['null_poison', 'null_sleep', 'null_paralyze', 'null_confuse', 'null_seal'] },
+  raisoku: { id: 'raisoku', name: '雷速の翼', desc: '毎ターン かならず 2回 動く', secret: true },
+  fushi: { id: 'fushi', name: '不死鳥の魂', desc: 'たおれる ダメージを うけても 2度まで 炎の中から HP半分で よみがえる', secret: true },
+  kishin: { id: 'kishin', name: '機神の装甲', desc: '守りの 力の 1/3が 攻撃にも くわわり うける 打撃の ダメージが 30%へる', secret: true, grants: ['sturdy2'] },
+  haou: { id: 'haou', name: '覇王の証', desc: 'あたえる すべての ダメージが 2倍になる', secret: true },
+  ryuuouKago: { id: 'ryuuouKago', name: '竜王の加護', desc: '戦いの はじめに 味方全員の 守りと 素早さを 上げ ターンの おわりに 味方全員の HPが 1/32 回復する', secret: true, grants: ['healAura'] },
+  houju: { id: 'houju', name: '天の宝玉', desc: 'ターンの おわりに 味方全員の MPが 1/10 回復し 味方全員が うける 呪文の ダメージが 3割 へる', secret: true },
   ...elementTraits(),
 };
 
@@ -1613,6 +1630,7 @@ export interface Secret {
   from: string[][];
   lv: number;
   stat: 'hp' | 'mp' | 'atk' | 'def' | 'agi' | 'wis';
+  only?: string; // the one species (a ★5) it comes to; its children may have it, whatever they are
 }
 const FIRE_ARTS = ['ember', 'hinoame', 'blaze', 'bakuen'];
 const ICE_ARTS = ['icicle', 'mizudeppou', 'arare', 'blizzard', 'tide', 'hyouga'];
@@ -1660,6 +1678,22 @@ export const SECRETS: Record<string, Secret> = {
   jibo: { from: [['healUp', 'saint'], ['healAura']], lv: 36, stat: 'wis' },
   ikou: { from: [['intimidate'], ['guardAura', 'charisma']], lv: 38, stat: 'atk' },
   houjou: { from: [['scholar'], ['greed', 'treasure']], lv: 30, stat: 'agi' },
+  // ★5の それぞれだけが ひらめくもの（子には ふつうに 受けつがれる）
+  ougon: { from: [['healAura'], ['guard']], lv: 40, stat: 'def', only: 'kinpurun' },
+  raisoku: { from: [['double'], ['inazumagiri', 'kamaitachi']], lv: 42, stat: 'agi', only: 'kaze_raichou' },
+  fushi: { from: [['mendall'], ['ember']], lv: 40, stat: 'hp', only: 'fushichou' },
+  kyomu: { from: [['magicUp'], ['mguard']], lv: 42, stat: 'wis', only: 'yaminokage' },
+  kishin: { from: [['sturdy'], ['nokkakari']], lv: 42, stat: 'def', only: 'tetsu_karakuri' },
+  shikkoku: { from: [['vampire'], ['shinigami', 'kagenui']], lv: 44, stat: 'atk', only: 'kurokishi' },
+  maraiu: { from: [['chaos'], ['thunder', 'raikou']], lv: 44, stat: 'wis', only: 'maou' },
+  haou: { from: [['giantKiller'], ['chaos']], lv: 42, stat: 'atk', only: 'hatenoou' },
+  daihyoukai: { from: [['fubuki'], ['hyoujin']], lv: 42, stat: 'atk', only: 'deka_hyouryu' },
+  taiko: { from: [['kaennoiki'], ['blaze']], lv: 42, stat: 'atk', only: 'kodairyu' },
+  ryuuouKago: { from: [['mendall'], ['berserk', 'giantKiller']], lv: 42, stat: 'wis', only: 'ouryu' },
+  houju: { from: [['absorb_fire'], ['pierce_ice', 'hyouga']], lv: 42, stat: 'wis', only: 'tenryu' },
+  agito: { from: [['powerUp'], ['quake', 'daichikudaki']], lv: 42, stat: 'atk', only: 'tirano' },
+  daifunka: { from: [['adversity'], ['quake', 'daichikudaki']], lv: 42, stat: 'atk', only: 'kazanryu' },
+  hoshifuru: { from: [['magicUp'], ['thunder', 'hyouga']], lv: 44, stat: 'wis', only: 'hoshiryu' },
 };
 
 // --- 特技・体質の 習得 ---------------------------------------------------------------------------
@@ -1736,7 +1770,8 @@ const LEARN_TABLE: Array<[id: string, tier: number, lv: number, stat: StatKey]> 
   ['scholar', 1, 5, 'wis'], ['treasure', 1, 6, 'agi'],
 ];
 // A stronger tier asks for more of the stat than a monster good at it has at that level.
-const TIER_NEED = [1, 1, 1.08, 1.18, 1.3, 1.35];
+// (5: 秘伝; 6: the ★5's own, whose stats are far above the rest)
+const TIER_NEED = [1, 1, 1.08, 1.18, 1.3, 1.35, 2];
 function tierOfLevel(lv: number): number {
   return lv >= 34 ? 4 : lv >= 22 ? 3 : lv >= 10 ? 2 : 1;
 }
@@ -1753,7 +1788,7 @@ for (const [evo, lowerOf] of [[SKILL_EVOLVE, rootSkill], [TRAIT_EVOLVE, rootTrai
     LEARN[up] = { lv, stat, tier, need: needAt(stat, lv, tier) };
   }
 }
-for (const [id, { lv, stat }] of Object.entries(SECRETS)) LEARN[id] = { lv, stat, tier: 5, need: needAt(stat, lv, 5) };
+for (const [id, { lv, stat, only }] of Object.entries(SECRETS)) LEARN[id] = { lv, stat, tier: 5, need: needAt(stat, lv, only ? 6 : 5) };
 for (const id of [...Object.keys(SKILLS), ...Object.keys(TRAITS)]) if (!LEARN[id]) throw new Error(`no learning set for ${id}`);
 
 // A skill's or trait's line: the form it grows from.
@@ -1948,7 +1983,7 @@ function dealSets(): void {
 }
 // How many ways these alone make up a 秘伝 (0: none).
 function soleWays(ids: string[]): number {
-  return Object.values(SECRETS).reduce((n, { from }) => n + from.reduce((k, g) => k * g.filter((x) => ids.includes(x)).length, 1), 0);
+  return Object.values(SECRETS).filter((x) => !x.only).reduce((n, { from }) => n + from.reduce((k, g) => k * g.filter((x) => ids.includes(x)).length, 1), 0);
 }
 
 // Everything a species learns on its own, in learning order (its first skill it is born with).

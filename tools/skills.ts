@@ -48,7 +48,7 @@ const nameOf = (id: string) => byId.get(id)!.name;
 const learnLine = (e: Entry) => {
   const r = LEARN[e.id];
   const star = `<span class="star t${r.tier}">${STARS[r.tier]}</span>`;
-  if (SECRETS[e.id]) return `<span class="lr">${star} <b>Lv${r.lv}</b> か <b>${STAT_NAME[r.stat]} ${r.need}</b> ＋ つぎの ものを もっている<br>${SECRETS[e.id].from.map((g) => `・${g.map((x) => esc(nameOf(x))).join(' / ')}`).join('<br>')}</span>`;
+  if (SECRETS[e.id]) return `<span class="lr">${star} ${SECRETS[e.id].only ? `<b>★5の ${esc(SPECIES_BY_ID[SECRETS[e.id].only!].name)} だけ</b><br>` : ''}<b>Lv${r.lv}</b> か <b>${STAT_NAME[r.stat]} ${r.need}</b> ＋ つぎの ものを もっている<br>${SECRETS[e.id].from.map((g) => `・${g.map((x) => esc(nameOf(x))).join(' / ')}`).join('<br>')}</span>`;
   return LOWER(e.id) ? `<span class="lr">${star} 習得: ${esc(nameOf(LOWER(e.id)))}から 進化（直接なら Lv${r.lv} か ${STAT_NAME[r.stat]} ${r.need}）</span>` : `<span class="lr">${star} 習得: <b>Lv${r.lv}</b> か <b>${STAT_NAME[r.stat]} ${r.need}</b></span>`;
 };
 const evoLine = (e: Entry) => {
@@ -160,7 +160,7 @@ const render = () => {
         <span class="ds">${esc(s.desc)}</span>
         ${learnLine(s)}
         ${evoLine(s)}
-        <span class="who"><span class="faces">${pics.map(([sp]) => `<canvas data-id="${sp.id}" title="${esc(sp.name)}"></canvas>`).join('')}</span><small>${SECRETS[s.id] ? 'だれでも ひらめく' : `${who.length}種が おぼえる ▶`}</small></span>
+        <span class="who"><span class="faces">${pics.map(([sp]) => `<canvas data-id="${sp.id}" title="${esc(sp.name)}"></canvas>`).join('')}</span><small>${SECRETS[s.id] ? (SECRETS[s.id].only ? `${esc(SPECIES_BY_ID[SECRETS[s.id].only!].name)}と その子` : 'だれでも ひらめく') : `${who.length}種が おぼえる ▶`}</small></span>
       </button>`;
     }).join('')
     : '<p class="empty">条件に あう とくぎ・体質は ありません。</p>';
@@ -192,7 +192,7 @@ grid.addEventListener('click', (e) => {
     <p>${learnLine(s)}</p>
     <p>${evoLine(s)}</p>
     <p class="note">${SECRETS[s.id] ? '材料の 技・体質を ぜんぶ もった 状態で、レベルか 能力値の 条件を みたすと ひらめきます（進化したものでも よい）。親が もっていれば、子は 材料が なくても レベルか 能力値の 条件だけで おぼえます。両親とも もっていれば、生まれた ときから もっています。' : s.signature ? `${s.signature}の変種だけが おぼえます。配合で 受けつげるのも 子が ${s.signature}の変種の ときだけです。` : `レベル${LEARN[s.id].lv}に なるか、${STAT_NAME[LEARN[s.id].stat]}が ${LEARN[s.id].need}に とどくと おぼえます（どちらも レベル2から）。配合では、親が おぼえていた もの・親の種族が おぼえる ものを 子が 成長して おぼえます。両親とも おぼえていれば 子は 生まれた ときから 持っています。`}${LOWER(s.id) ? ` 片方の親だけが 持っていた ときは もとの ${esc(nameOf(LOWER(s.id)))}から おぼえなおします。` : ''}</p>
-    <h3>おぼえる モンスター${SECRETS[s.id] ? '：材料を そろえた モンスターなら だれでも' : `（${who.length}種）`}</h3>
+    <h3>おぼえる モンスター${SECRETS[s.id] ? (SECRETS[s.id].only ? `：${esc(SPECIES_BY_ID[SECRETS[s.id].only!].name)}（子には 種族を とわず 受けつがれる）` : '：材料を そろえた モンスターなら だれでも') : `（${who.length}種）`}</h3>
     <p class="fams">${fams.map(([f, n]) => `${FAMILY_NAME[f]} ${n}`).join('　')}</p>
     <ul class="lw">${who.map(([sp, lv]) => `<li><canvas data-id="${sp.id}"></canvas><b>${esc(sp.name)}</b><span>${FAMILY_NAME[sp.family]} ${'★'.repeat(sp.rank)}${sp.variant ? ` ・${VAR[sp.variant].label}` : ''}</span><em>${lv ? `Lv${lv}` : 'うまれつき'}</em></li>`).join('')}</ul>`;
   $('dbody').querySelectorAll<HTMLCanvasElement>('canvas').forEach((c) => io.observe(c));
