@@ -2,7 +2,7 @@ import { Battle, type Action, type Battler, type Hit, type Opening, type Outcome
 import { ITEMS, ITEM_ORDER } from './items';
 import { SKILLS, type Area, type Family, type Species } from './data';
 import { boonAt } from './Outing';
-import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, maxLevel, skillsOf, speciesOf } from './Monster';
+import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, healFull, maxLevel, skillsOf, speciesOf } from './Monster';
 import { bulk, getSprite, warm } from '../engine/Sprite';
 import { hideMessage, menu, say, type MenuItem } from './Ui';
 import { kindOf, music, play as playSound, prepareCries, sfx } from './Sfx';
@@ -102,6 +102,7 @@ export class BattleScene {
   private refuseAt = new Map<Battler, number>();
   private joyAt = new Map<Battler, number>();
   private reviveAt = new Map<Battler, number>();
+  private riseAt = new Map<Battler, number>(); // a beaten boss getting up again, to come along
   private defendAt = new Map<Battler, number>();
   private readonly bag: Bag | null;
   private particles: Particle[] = [];
@@ -386,6 +387,20 @@ export class BattleScene {
           squash = 1 - f * 0.92;
           alpha *= 1 - f * 0.6;
         }
+      }
+    }
+    // Getting up again: the way it went down, backwards and slower -- stirring, up on its feet, a stretch.
+    const rise = this.riseAt.get(b);
+    if (rise !== undefined) {
+      const k = (time - rise) / RISE_TIME;
+      if (k >= 1) this.riseAt.delete(b);
+      else {
+        const f = 1 - Math.pow(clamp01((k - 0.25) / 0.55), 2) * (3 - 2 * clamp01((k - 0.25) / 0.55));
+        tilt = f * 0.5 * (b.index % 2 ? -1 : 1);
+        squash = 1 - f * 0.92;
+        if (k > 0.8) squash = 1 + Math.sin(((k - 0.8) / 0.2) * Math.PI) * 0.08;
+        else if (k < 0.3) dx += Math.sin(time / 20) * 4;
+        alpha = clamp01(k / 0.2);
       }
     }
     // The scout: a throb at each heartbeat (and a tremble before the last), a shake of its head, hops for joy.
@@ -959,6 +974,30 @@ export class BattleScene {
     setTimeout(() => { if (this.heart?.target === target) this.heart = null; }, 1400);
   }
 
+  // The beaten boss gets up where it fell, in a column of light, well again.
+  async bossRises(): Promise<void> {
+    const b = this.battle.enemies[0];
+    healFull(b.data);
+    this.shownHp.set(b, b.data.hp);
+    Object.assign(b, { poison: false, sleep: 0, paralyze: 0, confuse: 0, seal: 0 });
+    this.addEffect('pillar', b, '#fff0a0', 900);
+    this.effects[this.effects.length - 1].y = this.enemyPos(b, 720).y; // (down to the ground it lies on)
+    playSound({ type: 'heal' });
+    await wait(300);
+    this.koAt.delete(b);
+    this.gone.delete(b);
+    this.riseAt.set(b, performance.now());
+    await wait(RISE_TIME * 0.8);
+    this.addEffect('ring', b, '#ffe080', 600);
+    this.burst(b, '#fff0a0', 26, true);
+    await wait(RISE_TIME * 0.2 + 150);
+  }
+
+  // And comes along: as a scouted one does.
+  bossJoins(): void {
+    this.scoutJoin(this.battle.enemies[0]);
+  }
+
   // It turns away: shakes its head, and the hearts go.
   private scoutFail(target: Battler): void {
     this.refuseAt.set(target, performance.now());
@@ -1190,6 +1229,8 @@ export class BattleScene {
     return this.battle.scouted;
   }
 }
+
+const RISE_TIME = 1300;
 
 // How much of what a fighter gets each monster at the ranch does.
 const RANCH_SHARE = 0.5;

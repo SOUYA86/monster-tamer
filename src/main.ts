@@ -1332,9 +1332,13 @@ async function bossBattle(): Promise<void> {
 async function bossJoins(area: Area): Promise<void> {
   const m = createMonster(area.boss.species, area.boss.level, Math.max(0, area.boss.plus));
   st.joined = [...(st.joined ?? []), area.id];
-  sfx.join();
+  hideMessage();
+  await block(battle!.bossRises());
+  await say(`なんと！ ${area.boss.name}が 起きあがった！`);
   await say([`${area.boss.name}は あなたの 力を みとめたようだ。`, `「…おぬしに ついて ゆこう。」`]);
   const where = addMonster(st, m);
+  battle!.bossJoins();
+  sfx.join();
   await say(`${m.name}（Lv${m.level} +${m.plus}）が なかまに くわわった！${where === 'ranch' ? '（牧場へ おくられた）' : ''}`);
 }
 
