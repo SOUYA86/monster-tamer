@@ -238,6 +238,13 @@ export const SKILLS: Record<string, Skill> = {
   agito: { id: 'agito', name: 'ぼうくんのあぎと', mp: 14, target: 'enemy', kind: 'physical', power: 5, pierce: true, secret: true, desc: '暴君の あごで かみくだく。相手の 守りを つらぬく' },
   daifunka: { id: 'daifunka', name: 'だいふんか', mp: 22, target: 'enemies', kind: 'physical', power: 3.6, element: 'fire', elements: ['fire', 'earth'], secret: true, desc: '背中の 火山が 噴火し 敵全体を 攻撃。炎と土の きくほうで ダメージ' },
   hoshifuru: { id: 'hoshifuru', name: 'ほしふるよる', mp: 30, target: 'enemies', kind: 'magic', power: 115, element: 'heal', elements: ['fire', 'ice', 'bolt', 'wind', 'earth', 'dark', 'heal'], first: true, secret: true, desc: '夜空の 星を ふらせる。かならず 先手をとり 敵ごとに いちばん きく 属性で ダメージ' },
+  tenrouga: { id: 'tenrouga', name: 'てんろうのきば', mp: 18, target: 'enemy', kind: 'physical', power: 3, element: 'ice', elements: ['ice', 'wind'], crit: true, first: true, secret: true, desc: '流れ星より はやい きば。かならず 先手をとり かいしんの いちげきになる。氷と風の きくほうで ダメージ' },
+  taijunone: { id: 'taijunone', name: 'たいじゅのね', mp: 26, target: 'enemies', kind: 'magic', power: 100, element: 'earth', drain: true, lower: 'agi', secret: true, desc: '千年の 根で 敵全体を からめとり ダメージの 半分 回復する。敵の 素早さも さげる' },
+  nichirin: { id: 'nichirin', name: 'にちりんのつの', mp: 18, target: 'enemies', kind: 'physical', power: 3.4, element: 'fire', elements: ['fire', 'heal'], lower: 'def', secret: true, desc: '太陽を いただいた つので 敵全体を つく。炎と光の きくほうで ダメージ。守りも さげる' },
+  ootsunami: { id: 'ootsunami', name: 'わだつみのおおなみ', mp: 26, target: 'enemies', kind: 'magic', power: 112, element: 'ice', lower: 'atk', secret: true, desc: '海 そのものを たたきつけ 敵全体に 大ダメージ。攻撃も さげる' },
+  tenkuuhou: { id: 'tenkuuhou', name: 'てんくうほう', mp: 22, target: 'enemies', kind: 'physical', power: 3.7, element: 'bolt', elements: ['bolt', 'heal'], useDef: true, secret: true, desc: '城の 主砲が 敵全体を うつ。守りの 力で 威力が きまり 雷と光の きくほうで ダメージ' },
+  onigunzei: { id: 'onigunzei', name: 'こおにのぐんぜい', mp: 20, target: 'enemies', kind: 'physical', power: 0.8, hits: 10, secret: true, desc: '皇帝の ひと声で 小鬼の 大軍が おしよせ ランダムな敵を 10回 うつ' },
+  hajimarinohikari: { id: 'hajimarinohikari', name: 'はじまりのひかり', mp: 32, target: 'enemies', kind: 'magic', power: 112, element: 'heal', elements: ['fire', 'ice', 'bolt', 'wind', 'earth', 'dark', 'heal'], drain: true, secret: true, desc: '世界を うんだ 光。敵ごとに いちばん きく 属性で ダメージを あたえ その 半分 回復する' },
 };
 
 // --- 特技の進化 ----------------------------------------------------------------------------
@@ -424,6 +431,7 @@ export const TRAITS: Record<string, Trait> = {
   haou: { id: 'haou', name: '覇王の証', desc: 'あたえる すべての ダメージが 2倍になる', secret: true },
   ryuuouKago: { id: 'ryuuouKago', name: '竜王の加護', desc: '戦いの はじめに 味方全員の 守りと 素早さを 上げ ターンの おわりに 味方全員の HPが 1/32 回復する', secret: true, grants: ['healAura'] },
   houju: { id: 'houju', name: '天の宝玉', desc: 'ターンの おわりに 味方全員の MPが 1/10 回復し 味方全員が うける 呪文の ダメージが 3割 へる', secret: true },
+  tsukinuinochi: { id: 'tsukinuinochi', name: '尽きぬ命', desc: 'とくぎで MPを 使わない。ターンの おわりに HPが 1/8 回復する', secret: true },
   ...elementTraits(),
 };
 
@@ -510,6 +518,10 @@ export interface Species {
   scale?: number; // drawn this much bigger (or smaller) in battle
   parent?: string; // for a variant: the species it is a form of
   variant?: VariantId;
+  // The rare ones: born only of the one recipe there is for them, never met, never the plain outcome of a breeding.
+  rare?: 'pair' | 'double' | 'line';
+  need?: number; // the +value a child must reach to be born as this (otherwise by rank: needOf)
+  set?: string; // what it learns, given outright (otherwise dealt: dealSets)
 }
 
 const s = (hp: number, mp: number, atk: number, def: number, agi: number, wis: number): Stats => ({ hp, mp, atk, def, agi, wis });
@@ -950,6 +962,27 @@ const BASE_SPECIES: Species[] = [
   { id: 'tsukiryu', name: 'ツキリュウ', family: 'dragon', rank: 4, model: 'moondragon', color: '#c0c8e0', tints: { p: '#fff0a0', q: '#80e0ff' }, base: s(17, 22, 13, 15, 17, 24), skills: [[1, 'icicle'], [8, 'holy'], [16, 'lullaby'], [22, 'blizzard']], resist: 'ice', desc: '三日月に まきつき 夜空を わたる 竜。' },
   { id: 'hourin', name: 'ホウリン', family: 'dragon', rank: 4, model: 'qilin', color: '#e0c060', tints: { p: '#f08030' }, base: s(17, 22, 13, 15, 17, 24), skills: [[1, 'holy'], [8, 'ember'], [16, 'mendall'], [22, 'thunder']], desc: '平和な 世に だけ あらわれる 聖なる 獣。' },
   { id: 'hoshiryu', name: 'ホシリュウ', family: 'dragon', rank: 5, model: 'stardragon', color: '#20204a', tints: { p: '#fff0a0', q: '#80c0ff' }, base: s(23, 31, 18, 21, 23, 34), skills: [[1, 'holy'], [6, 'thunder'], [12, 'blizzard'], [20, 'inferno']], desc: '星座を 体に きざんだ 夜空の 竜。' },
+  // --- 配合だけの レア: one pair of parents alone makes each (rare: 'pair'), two of those make another ('double'), or a
+  // long line of one humble kind does ('line'). What they learn is set by hand (`set`), and nothing of it is dealt out.
+  { id: 'opalun', name: 'オパルン', family: 'slime', rank: 4, model: 'opal', color: '#e4dcf0', tints: { p: '#f08ab8', q: '#60c8e0' }, base: s(34, 20, 14, 20, 14, 22), skills: [[1, 'kirameki'], [8, 'hikarinoame'], [16, 'soyokaze'], [22, 'blizzard']], weak: 'dark', resist: 'heal', need: 12, rare: 'pair', set: 'kirameki hikarinoame soyokaze blizzard res_dark allRes healAura', desc: '見る 角度で 色が かわる 宝石の 粘体。まわりを 小さな 石が まわる。' },
+  { id: 'gekkoujika', name: 'ゲッコウジカ', family: 'beast', rank: 4, model: 'moondeer', color: '#b8c4e4', tints: { p: '#fff4b0', q: '#a0e8ff' }, base: s(30, 18, 18, 15, 24, 20), skills: [[1, 'koorinokiba'], [8, 'hayategiri'], [16, 'lullaby'], [22, 'hyoujin']], resist: 'ice', need: 12, rare: 'pair', set: 'koorinokiba hayategiri lullaby hyoujin swift foresight mreturn', desc: '水晶の つのに 満月を のせて 歩く 鹿。通った 道は しばらく 光っている。' },
+  { id: 'gokuraku', name: 'ゴクラクドリ', family: 'flyer', rank: 4, model: 'paradise', color: '#2aa88a', tints: { p: '#ff7a50', q: '#5a7af0' }, base: s(28, 20, 17, 13, 28, 20), skills: [[1, 'gust'], [8, 'kousoku'], [16, 'kamaitachi'], [22, 'storm']], weak: 'ice', resist: 'wind', need: 12, rare: 'pair', set: 'gust kousoku kamaitachi storm evade healAura double', desc: '尾羽を ひとふりすると 極楽の かおりが するという 鳥。' },
+  { id: 'suishoubana', name: 'スイショウバナ', family: 'plant', rank: 4, model: 'crystalflower', color: '#a8e0f0', tints: { p: '#f0a0e0', q: '#c0b0ff' }, base: s(32, 22, 12, 24, 12, 24), skills: [[1, 'icicle'], [8, 'inori'], [16, 'makabe'], [22, 'blizzard']], weak: 'bolt', resist: 'ice', need: 12, rare: 'pair', set: 'icicle inori makabe blizzard elemGuard mguard mreturn', desc: '水晶で できた 花。風が ふくと すんだ 音で うたう。' },
+  { id: 'gingachou', name: 'ギンガチョウ', family: 'bug', rank: 4, model: 'galaxyfly', color: '#2c2c68', tints: { p: '#c080ff', q: '#60d0ff' }, base: s(27, 24, 14, 13, 26, 26), skills: [[1, 'mahoudan'], [8, 'ayashii'], [16, 'yamigiri'], [22, 'hadou']], weak: 'heal', resist: 'dark', need: 12, rare: 'pair', set: 'mahoudan ayashii yamigiri hadou foresight soulEater magicUp', desc: '羽の もように 銀河が うずまく ちょう。りん粉は 星くず。' },
+  { id: 'hagoromo', name: 'ハゴロモウオ', family: 'water', rank: 4, model: 'veilfish', color: '#f0b0c8', tints: { p: '#b8d8ff' }, base: s(33, 22, 13, 17, 20, 24), skills: [[1, 'mizudeppou'], [8, 'saisei'], [16, 'soyokaze'], [22, 'tide']], weak: 'bolt', resist: 'ice', need: 12, rare: 'pair', set: 'mizudeppou saisei soyokaze tide regen allRes healAura', desc: '天女の 羽衣を まとった 魚。およぐ すがたを 見ると よい ことが ある。' },
+  { id: 'kaguyabi', name: 'カグヤビ', family: 'spirit', rank: 4, model: 'kaguya', color: '#e8e0f8', tints: { p: '#c04a80' }, base: s(28, 26, 12, 15, 20, 28), skills: [[1, 'kirameki'], [8, 'kiyome'], [16, 'hikarinoame'], [22, 'inochinouta']], weak: 'dark', resist: 'heal', need: 12, rare: 'pair', set: 'kirameki kiyome hikarinoame inochinouta charisma saint mreturn', desc: '竹の 中から 生まれた 月の 姫の たましい。いつか 月へ 帰るという。' },
+  { id: 'tenkyuugi', name: 'テンキュウギ', family: 'material', rank: 4, model: 'orrery', color: '#c89a40', tints: { p: '#5090e0', q: '#d06848' }, base: s(33, 20, 15, 24, 10, 25), skills: [[1, 'spark'], [8, 'houden'], [16, 'yowarase'], [22, 'thunder']], weak: 'earth', resist: 'bolt', need: 12, rare: 'pair', set: 'spark houden yowarase thunder foresight elemGuard mpSave', desc: '星の 動きを 知りつくした いにしえの 機械。ときどき 未来も 言いあてる。' },
+  { id: 'shirogane', name: 'シロガネキシ', family: 'fiend', rank: 4, model: 'silverknight', color: '#dce4f0', tints: { p: '#4060c0', q: '#60b0f0' }, base: s(34, 14, 26, 24, 16, 14), skills: [[1, 'hayategiri'], [8, 'seiken'], [16, 'nokkakari'], [22, 'kyuusho']], resist: 'heal', need: 12, rare: 'pair', set: 'hayategiri seiken nokkakari kyuusho critGuard sturdy guardAura', desc: 'けがれなき 銀の よろいの 騎士。主と みとめた 者を けっして うらぎらない。' },
+  { id: 'hougyoku', name: 'ホウギョクリュウ', family: 'dragon', rank: 4, model: 'jeweldragon', color: '#40a890', tints: { p: '#ff70a0', q: '#70b0ff' }, base: s(33, 18, 22, 24, 14, 18), skills: [[1, 'stone'], [8, 'kaennoiki'], [16, 'guard'], [22, 'landslide']], weak: 'bolt', resist: 'earth', need: 12, rare: 'pair', set: 'stone kaennoiki guard landslide treasure mguard absorb_fire', desc: '体から 宝石が 生える 小さな 竜。宝を あつめすぎて 体に くっついた。' },
+  { id: 'tenrou', name: 'テンロウ', family: 'beast', rank: 5, model: 'skywolf', color: '#46568e', tints: { p: '#80d0ff', q: '#b090ff' }, base: s(44, 20, 32, 22, 32, 18), skills: [[1, 'koorinokiba'], [8, 'midaregiri'], [16, 'senpuugiri'], [22, 'zantetsu']], resist: 'ice', need: 22, rare: 'double', set: 'koorinokiba midaregiri senpuugiri zantetsu swift critUp powerUp', desc: 'たてがみに 星を もやす 天の おおかみ。一声で 夜空の 雲が はれる。' },
+  { id: 'sennenju', name: 'センネンジュ', family: 'plant', rank: 5, model: 'eldertree', color: '#3c8a48', base: s(58, 28, 18, 30, 8, 30), skills: [[1, 'sunaarashi'], [8, 'saisei'], [16, 'landslide'], [22, 'kanzen']], weak: 'fire', resist: 'earth', need: 22, rare: 'double', set: 'sunaarashi saisei landslide kanzen elemGuard healAura absorb_earth', desc: '千年の 時を 生きた 大樹。森の すべてを おぼえている。' },
+  { id: 'taiyou', name: 'タイヨウカブト', family: 'bug', rank: 5, model: 'sunbeetle', color: '#e8a020', tints: { p: '#ffb030' }, base: s(46, 14, 34, 32, 16, 14), skills: [[1, 'zutsuki'], [8, 'honoonokiba'], [16, 'kabutowari'], [22, 'zantetsu']], weak: 'ice', resist: 'fire', need: 22, rare: 'double', set: 'zutsuki honoonokiba kabutowari zantetsu sturdy counter armorBreak', desc: 'つのに 太陽を いただく 黄金の かぶとむし。昼を つれて やってくる。' },
+  { id: 'wadatsumi', name: 'ワダツミ', family: 'water', rank: 5, model: 'sealord', color: '#2a7898', tints: { p: '#50d0c0', q: '#ffe070' }, base: s(50, 30, 22, 24, 18, 30), skills: [[1, 'mizudeppou'], [8, 'arare'], [16, 'tide'], [22, 'hyouga']], weak: 'bolt', resist: 'ice', need: 22, rare: 'double', set: 'mizudeppou arare tide hyouga elemGuard absorb_ice magicUp', desc: 'すべての 海を おさめる 王。ほこを ふれば 潮が みちる。' },
+  { id: 'tenkuujou', name: 'テンクウジョウ', family: 'material', rank: 5, model: 'skycastle', color: '#d8d4cc', tints: { p: '#4a70c0', q: '#e05050' }, base: s(56, 18, 24, 40, 6, 20), skills: [[1, 'houden'], [8, 'nokkakari'], [16, 'makabe'], [22, 'raikou']], weak: 'dark', resist: 'bolt', need: 22, rare: 'double', set: 'houden nokkakari makabe raikou elemGuard guardAura counter', desc: '空に うかぶ 城。だれが 住んでいるのか だれも 知らない。じつは 城が 生きている。' },
+  { id: 'yokozuna', name: 'ヨコヅナピヨ', family: 'flyer', rank: 4, model: 'sumochick', color: '#f8dc60', tints: { p: '#ff9a80', q: '#f08030' }, base: s(48, 8, 28, 26, 8, 8), skills: [[1, 'zutsuki'], [8, 'nagetobashi'], [16, 'rush'], [22, 'daichikudaki']], need: 15, rare: 'line', set: 'zutsuki nagetobashi rush daichikudaki heavy sturdy adversity', desc: '何代も かけて 大きくなった ピヨコの 横綱。どすこい ピヨ。' },
+  { id: 'gobutei', name: 'ゴブテイオウ', family: 'fiend', rank: 5, model: 'gobemperor', color: '#6aa050', tints: { p: '#a02040', q: '#7a3a90' }, base: s(50, 18, 34, 26, 20, 18), skills: [[1, 'renda'], [8, 'sweep'], [16, 'senpuugiri'], [22, 'zantetsu']], resist: 'dark', need: 20, rare: 'line', set: 'renda sweep senpuugiri zantetsu victory intimidate berserk', desc: 'いたずら小鬼の 血が 重なり ついに 生まれた 小鬼たちの 皇帝。' },
+  { id: 'hajimari', name: 'ハジマリプルン', family: 'slime', rank: 5, model: 'firstdrop', color: '#c0e4ff', tints: { p: '#a070ff', q: '#50c0ff' }, base: s(50, 34, 20, 28, 22, 34), skills: [[1, 'mahoudan'], [8, 'soyokaze'], [16, 'hadou'], [22, 'hametsu']], resist: 'heal', need: 25, rare: 'line', set: 'mahoudan soyokaze hadou hametsu allRes cleanse healAura', desc: 'いのちの いちばん はじめの ひとしずく。体の 中に 小さな 宇宙が ある。' },
+  { id: 'mugen', name: 'ムゲンリュウ', family: 'dragon', rank: 5, model: 'endless', color: '#3c4a9a', tints: { p: '#ffe080', q: '#c0a0ff' }, base: s(50, 40, 28, 26, 24, 34), skills: [[1, 'yamigiri'], [8, 'raiunnoiki'], [16, 'darkwave'], [22, 'hametsu']], resist: 'dark', need: 30, rare: 'line', set: 'yamigiri raiunnoiki darkwave hametsu manaflow mpSave giantKiller', desc: 'はじまりも 終わりも ない 竜。血を 重ねつづけた 者だけが 会える。' },
 ];
 
 // --- variants ------------------------------------------------------------------------------
@@ -1091,6 +1124,11 @@ export function baseOf(sp: Species): Species {
 
 
 // --- breeding -------------------------------------------------------------------------
+// How far a line must have come (the child's +value) for one of these to be born of it: a ★4 takes a few generations, a
+// ★5 more, and some of the rare ones a long line indeed.
+const RANK_NEED = [0, 0, 0, 0, 10, 20];
+export const needOf = (sp: Species): number => sp.need ?? RANK_NEED[sp.rank];
+
 // The child is decided by the pedigree parent (血統) and its partner (相手):
 // first a special recipe for the exact pair of species; otherwise a recipe for the pair of
 // families; otherwise a monster of the pedigree's family, a rank above the parents' average.
@@ -1363,7 +1401,38 @@ export const SPECIES_RECIPES: Array<[pedigree: string, partner: string, child: s
   ['tenba', 'shishiou', 'hourin'],
   ['tsukiryu', 'mitsuashi', 'hoshiryu'],
   ['hourin', 'tenryu', 'hoshiryu'],
+  // レア: the only way to each
+  ['nijiiron', 'shinjugai', 'opalun'],
+  ['shikanoou', 'tsukigarou', 'gekkoujika'],
+  ['kujakun', 'washijishi', 'gokuraku'],
+  ['barahime', 'kesshouzeri', 'suishoubana'],
+  ['dokuga', 'hoshikuzu', 'gingachou'],
+  ['kinuo', 'ningyo', 'hagoromo'],
+  ['yukionna', 'takenokon', 'kaguyabi'],
+  ['sunadokei', 'haguruma', 'tenkyuugi'],
+  ['kubinashi', 'maken', 'shirogane'],
+  ['haryuu', 'takarabako', 'hougyoku'],
+  // two レア together
+  ['gekkoujika', 'kaguyabi', 'tenrou'],
+  ['suishoubana', 'opalun', 'sennenju'],
+  ['gingachou', 'shirogane', 'taiyou'],
+  ['hagoromo', 'hougyoku', 'wadatsumi'],
+  ['tenkyuugi', 'gokuraku', 'tenkuujou'],
+  // a long line of one humble kind
+  ['piyoko', 'piyoko', 'yokozuna'],
+  ['gobuta', 'gobuta', 'gobutei'],
+  ['purun', 'purun', 'hajimari'],
+  ['yamorin', 'yamorin', 'mugen'],
 ];
+
+export const RARES = SPECIES.filter((sp) => sp.rare);
+// What is told of a rare one: one parent by name, of the other only its family.
+export function rumorOf(sp: Species): string {
+  const r = SPECIES_RECIPES.find((x) => x[2] === sp.id)!;
+  const [p, q] = [SPECIES_BY_ID[r[0]], SPECIES_BY_ID[r[1]]];
+  if (sp.rare === 'line') return `${p.name}の 血だけを 重ねに 重ねると（＋${needOf(sp)}〜）`;
+  return `${p.name}と ${FAMILY_NAME[q.family]}の だれか${sp.rare === 'double' ? '（どちらも レア）' : ''}から（＋${needOf(sp)}〜）`;
+}
 
 export const FAMILY_RECIPES: Array<[pedigree: Family, partner: Family, child: string]> = [
   ['slime', 'material', 'takarabako'],
@@ -1371,7 +1440,6 @@ export const FAMILY_RECIPES: Array<[pedigree: Family, partner: Family, child: st
   ['fiend', 'spirit', 'majutsushi'],
   ['beast', 'slime', 'umihebi'],
   ['flyer', 'material', 'raichou'],
-  ['dragon', 'dragon', 'kodairyu'],
   ['material', 'bug', 'hasamin'],
   ['water', 'spirit', 'yuureisen'],
   ['beast', 'plant', 'namake'],
@@ -1585,6 +1653,14 @@ export const SECRETS: Record<string, Secret> = {
   agito: { from: [['powerUp'], ['quake', 'daichikudaki']], lv: 42, stat: 'atk', only: 'tirano' },
   daifunka: { from: [['adversity'], ['quake', 'daichikudaki']], lv: 42, stat: 'atk', only: 'kazanryu' },
   hoshifuru: { from: [['magicUp'], ['thunder', 'hyouga']], lv: 44, stat: 'wis', only: 'hoshiryu' },
+  tenrouga: { from: [['critUp'], ['koorinokiba', 'hyoujin']], lv: 42, stat: 'atk', only: 'tenrou' },
+  taijunone: { from: [['healAura'], ['landslide']], lv: 42, stat: 'wis', only: 'sennenju' },
+  nichirin: { from: [['counter'], ['honoonokiba']], lv: 42, stat: 'atk', only: 'taiyou' },
+  ootsunami: { from: [['magicUp'], ['tide']], lv: 42, stat: 'wis', only: 'wadatsumi' },
+  tenkuuhou: { from: [['guardAura'], ['nokkakari']], lv: 42, stat: 'def', only: 'tenkuujou' },
+  onigunzei: { from: [['victory'], ['renda']], lv: 42, stat: 'atk', only: 'gobutei' },
+  hajimarinohikari: { from: [['cleanse'], ['hadou']], lv: 44, stat: 'wis', only: 'hajimari' },
+  tsukinuinochi: { from: [['mpSave'], ['manaflow']], lv: 44, stat: 'mp', only: 'mugen' },
 };
 
 // --- 特技・体質の 習得 ---------------------------------------------------------------------------
@@ -1800,11 +1876,13 @@ function dealSets(): void {
   const skillTier = (id: string) => LEARN[id].tier;
   const skillIds = Object.keys(SKILLS).filter((id) => !SKILL_LOWER[id] && !SKILLS[id].signature && LEARN_TABLE.some(([x]) => x === id));
   const traitIds = Object.keys(TRAITS).filter((id) => !TRAIT_LOWER[id] && LEARN_TABLE.some(([x]) => x === id));
+  for (const sp of SPECIES) if (sp.set) setCache.set(sp.id, sp.set.split(' ').map((id, i) => ({ id, i })).sort((a, b) => (a.i ? LEARN[a.id].lv : 0) - (b.i ? LEARN[b.id].lv : 0)).map((x) => x.id));
   // How many each one would get if the slots of its tier were shared out evenly.
   const fair = new Map<string, number>();
   for (const [ids, slots] of [[skillIds, SKILL_SLOTS], [traitIds, TRAIT_SLOTS]] as const) {
     const perTier: Record<number, number> = {};
     for (const sp of SPECIES) {
+      if (sp.set) continue;
       const own = slots === SKILL_SLOTS && sp.rank === 4 && hashStr(sp.id + ':top') % 4 === 0 ? [1, 2, 3, 4] : slots[sp.rank];
       for (const tier of own) perTier[tier] = (perTier[tier] ?? 0) + 1;
     }
@@ -1824,7 +1902,7 @@ function dealSets(): void {
     return best;
   };
   // The rarer species are dealt first, so that they get the rare ones that fit them.
-  const order = [...SPECIES].sort((a, b) => b.rank - a.rank || hashStr(a.id) - hashStr(b.id));
+  const order = SPECIES.filter((sp) => !sp.set).sort((a, b) => b.rank - a.rank || hashStr(a.id) - hashStr(b.id));
   for (const sp of order) {
     const p = profileOf(sp);
     const got: string[] = [];
@@ -1884,7 +1962,7 @@ function dealSets(): void {
     set.splice(1, set.length, ...set.slice(1).sort((a, b) => LEARN[a].lv - LEARN[b].lv));
   }
   // One in three has something for the road besides (where there is room for it among its eight).
-  for (const sp of SPECIES) {
+  for (const sp of order) {
     const h = hashStr(sp.id + ':road');
     const set = setCache.get(sp.id)!;
     if (h % 3 || set.length >= KIT_MAX) continue;

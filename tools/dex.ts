@@ -1,6 +1,6 @@
 // The monster list page (tools/dex.html): built from the game's own data and voxel models.
 // Bundled by tools/build-dex.mjs into one inline script; not part of the game.
-import { AREAS, ELEMENT_NAME, FAMILY_NAME, FAMILY_RECIPES, SECRETS, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, TRAITS, TRAIT_EVOLVE, VARIANTS, KIT_MAX, LEARN, STAT_NAME as LSTAT, resistOf, speciesSet, type Element, type Family, type Species } from '../src/game/data';
+import { AREAS, ELEMENT_NAME, FAMILY_NAME, FAMILY_RECIPES, SECRETS, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, needOf, TRAITS, TRAIT_EVOLVE, VARIANTS, KIT_MAX, LEARN, STAT_NAME as LSTAT, resistOf, speciesSet, type Element, type Family, type Species } from '../src/game/data';
 import { getSprite } from '../src/engine/Sprite';
 
 const EL: Record<Element, string> = ELEMENT_NAME;
@@ -33,8 +33,10 @@ function howToBreed(sp: Species): string[] {
     out.push(`${SPECIES_BY_ID[sp.parent].name}（血統）× ${v.label}の変種なら どれでも`);
     out.push(`${v.label}の変種（血統）の配合で 子が${SPECIES_BY_ID[sp.parent].name}になるとき`);
   }
-  return out;
+  const n = needOf(sp);
+  return n ? out.map((t) => `${t}（子の＋値が ${n} 以上）`) : out;
 }
+const RARE = { pair: 'レア', double: '超レア', line: '血統' } as const;
 
 const elems = (sp: Species) => {
   const r = resistOf(sp);
@@ -86,11 +88,11 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
       (!q || sp.name.includes(q) || (sp.parent && SPECIES_BY_ID[sp.parent].name.includes(q)) || sp.skills.some(([, id]) => SKILLS[id].name.includes(q))) &&
       (!f || sp.family === f) &&
       (!v || (v === 'base' ? !sp.variant : sp.variant === v)) &&
-      (!r || sp.rank === +r));
+      (!r || (r === 'rare' ? !!sp.rare : sp.rank === +r)));
     if (sort !== 'no') list = [...list].sort((a, b) => (sort === 'rank' ? b.rank - a.rank : b.base[sort as 'hp'] - a.base[sort as 'hp']) || no.get(a.id)! - no.get(b.id)!);
     $('count').textContent = String(list.length);
     grid.innerHTML = list.length
-      ? list.map((sp) => `<button class="card" data-id="${sp.id}"><span class="no">No.${no.get(sp.id)}</span><canvas data-id="${sp.id}"></canvas><b>${esc(sp.name)}</b><span class="st">${stars(sp.rank)}</span><span class="meta">${famName(sp.family)} ${tag(sp)}</span></button>`).join('')
+      ? list.map((sp) => `<button class="card" data-id="${sp.id}"><span class="no">No.${no.get(sp.id)}</span><canvas data-id="${sp.id}"></canvas><b>${esc(sp.name)}</b><span class="st">${stars(sp.rank)}${sp.rare ? ` ${RARE[sp.rare]}` : ''}</span><span class="meta">${famName(sp.family)} ${tag(sp)}</span></button>`).join('')
       : '<p class="empty">条件に あう モンスターは いません。</p>';
     grid.querySelectorAll('canvas').forEach((c) => io.observe(c));
   };
@@ -114,7 +116,7 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
         <div>
           <span class="no">No.${no.get(sp.id)}</span>
           <h2>${esc(sp.name)}</h2>
-          <p class="st">${stars(sp.rank)}</p>
+          <p class="st">${stars(sp.rank)}${sp.rare ? ` ${RARE[sp.rare]}` : ''}</p>
           <p class="meta">${famName(sp.family)} ${tag(sp)} ${elems(sp)}</p>
         </div>
       </div>
@@ -136,7 +138,7 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
       <h3>出会える 場所</h3>
       <p>${[...(wild.has(sp.id) ? [] : ['野生では 会えない（配合で 生まれる）']), ...(where.get(sp.id) ?? []).map(esc)].join('、')}</p>
       <h3>配合で 生まれる 組み合わせ</h3>
-      ${howToBreed(sp).length ? `<ul class="br">${howToBreed(sp).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p>決まった 組み合わせは ない（同じ系統どうしの 配合で 生まれることも）</p>'}
+      ${howToBreed(sp).length ? `<ul class="br">${howToBreed(sp).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p>決まった 組み合わせは ない（同じ系統の 配合で 生まれることも）</p>'}
       ${forms.length ? `<h3>ほかの すがた</h3><div class="forms">${forms.map((f) => `<button data-id="${f.id}"><canvas data-id="${f.id}"></canvas>${esc(f.name)}</button>`).join('')}</div>` : ''}`;
     paint($('dspr') as HTMLCanvasElement, sp);
     $('dbody').querySelectorAll<HTMLCanvasElement>('.forms canvas').forEach((c) => paint(c, SPECIES_BY_ID[c.dataset.id!]));

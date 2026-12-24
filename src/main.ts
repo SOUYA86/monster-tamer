@@ -1,9 +1,9 @@
 import './style.css';
 import { AURA_NAME, CALL_SAND, GRAIN_SAND, SAND, boonAt, meetRate, stepSand, turnSand, walkSpeed } from './game/Outing';
-import { AREAS, MAIN_AREAS, areaAt, areaById, tierOf, ELEMENT_NAME, FAMILY_NAME, KIT_MAX, LEARN, SKILLS, SKILL_EVOLVE, SPECIES, STAT_NAME, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, evolveAny, floorLevels, resistOf, type Area, type Element, type Family, type Species } from './game/data';
+import { RARES, needOf, rumorOf, AREAS, MAIN_AREAS, areaAt, areaById, tierOf, ELEMENT_NAME, FAMILY_NAME, KIT_MAX, LEARN, SKILLS, SKILL_EVOLVE, SPECIES, STAT_NAME, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, evolveAny, floorLevels, resistOf, type Area, type Element, type Family, type Species } from './game/data';
 import { ITEMS, ITEM_ORDER, peddlerStock, rollDrop, rollPrize, shopStock, type Ware } from './game/items';
 import {
-  BREED_LEVEL, type MonsterData, TACTIC_NAME, bossTeam, wildOne, breed, breedChoices, breedResult,
+  BREED_LEVEL, type MonsterData, TACTIC_NAME, bossTeam, wildOne, breed, breedChoices, breedLater, breedPlus, breedResult,
   createMonster, expToNext, healFull, knownOf, learnNew, maxLevel, poolOf, settleLearn, skillsOf, speciesOf, statsOf, traitsOf,
 } from './game/Monster';
 import { PARTY_MAX, type GameState, addItem, isOpen, addMonster, hasSave, load, newGame, save, takeItem } from './game/State';
@@ -526,7 +526,7 @@ function openTown(): void {
   town = new TownView([
     { id: 'dungeon', label: 'ダンジョン', keeper: '門番', model: 'traveler', color: '#3a6ab0', say: () => '「どこへ 行くんだい？ しっかり じゅんびを してからな。」', rows: dungeonRows, start: dungeonStart, news: newsOf('dojo', () => st.deeds!.lost >= 3, ['門番「なんど やられても 立ちあがって くるとは… 見上げた 根性だ！」', '「おまえのような やつに ぴったりの 道場が ある。話は とおしておくぞ。」']) },
     { id: 'ranch', label: '牧場', keeper: '牧場番', model: 'smith', color: '#7a6040', say: () => '「おう、なかまの 入れかえかい？ 牧場の まものは わしが あずかっとるぞ。」', rows: ranchRows, news: newsOf('ranchback', () => st.party.length + st.ranch.length >= 20, ['牧場番「おう！ まものが 20匹とは にぎやかに なったなあ！」', '「じつは 町の うらに もうひとつ 放牧地が あってな。暴れんぼう ぞろいだが… 見てくるか？」']) },
-    { id: 'breed', label: '配合', keeper: '配合師', model: 'seer', color: '#6a4aa0', say: breedSay, rows: breedRows, news: () => breedNews1() ?? breedNews2() },
+    { id: 'breed', label: '配合', keeper: '配合師', model: 'seer', color: '#6a4aa0', say: breedSay, rows: breedRows, start: () => 2, news: () => breedNews1() ?? breedNews2() },
     { id: 'shop', label: 'お店', keeper: '道具屋', model: 'gambler', color: '#b05a30', say: () => '「いらっしゃい！ 旅の おともに どうぐは いかが？」', rows: shopRows, news: newsOf('market', () => st.deeds!.bought >= 30, ['道具屋「いつも ごひいきに！ 30こも 買ってくれた お得意さまには とくべつだ。」', '「まよなかに だけ ひらく 市場が あるんだ。めずらしい まものも あつまってくるよ。」']) },
   ], () => st.gold, fieldMenu);
   save(st);
@@ -759,10 +759,22 @@ function breedRows(): TownRow[] {
   });
   const young = all.filter((m) => !canBreed(m));
   return [
+    { label: 'レアな まものの うわさ', key: 'rumor', sub: `${RARES.filter((sp) => st.owned.includes(sp.id)).length}/${RARES.length}`, act: rumors, detail: (box) => {
+      box.innerHTML = `<div class="det-head"><b>レアな まものの うわさ</b></div><div class="det-desc">きまった 組み合わせの 配合でしか 生まれない まものの 話を 聞く。<br><br>★4は 子の ＋が ${needOf({ rank: 4 } as Species)}から、★5は ${needOf({ rank: 5 } as Species)}からで ないと 生まれない。＋の 値は 親の ＋と レベルが 高いほど 大きくなる。</div>`;
+    } },
     { label: '親1（血統）を えらぶ', head: true },
     ...ready.map(row),
     ...(young.length ? [{ label: `Lv${BREED_LEVEL}に なるまで 配合できない`, head: true }, ...young.map(row)] : []),
   ];
+}
+
+// What the breeder has heard of the rare ones: half of how each comes about.
+async function rumors(): Promise<void> {
+  const KIND = { pair: 'レア', double: '超レア', line: '血統' } as const;
+  const list = [...RARES].sort((a, b) => Object.keys(KIND).indexOf(a.rare!) - Object.keys(KIND).indexOf(b.rare!) || needOf(a) - needOf(b));
+  await menu(list.map((sp) => ({
+    label: st.seen.includes(sp.id) ? sp.name : '？？？？', value: sp.id, sub: `${KIND[sp.rare!]} ★${sp.rank}${st.owned.includes(sp.id) ? ' ●' : ''}`, hint: `${FAMILY_NAME[sp.family]}　${rumorOf(sp)}`,
+  })), { title: 'レアな まものの うわさ', className: 'list book', cols: 2 });
 }
 
 // --- the shop ---
@@ -1096,7 +1108,7 @@ function elementName(e: string): string {
 }
 
 // A list of monsters with a detail window following the cursor.
-async function pickMonster(list: MonsterData[], title: string, extra?: (m: MonsterData) => string | undefined, disabled?: (m: MonsterData) => boolean): Promise<MonsterData | null> {
+async function pickMonster(list: MonsterData[], title: string, extra?: (m: MonsterData) => string | undefined, disabled?: (m: MonsterData) => boolean, hint?: (m: MonsterData) => string): Promise<MonsterData | null> {
   if (!list.length) return null;
   const det = panel('', 'detail');
   const port = document.createElement('canvas');
@@ -1110,7 +1122,7 @@ async function pickMonster(list: MonsterData[], title: string, extra?: (m: Monst
     paintPortrait(port, m);
   };
   const r = await menu(
-    list.map((m) => ({ label: m.name, value: m, sub: extra?.(m) ?? monsterLine(m), disabled: disabled?.(m) })),
+    list.map((m) => ({ label: m.name, value: m, sub: extra?.(m) ?? monsterLine(m), disabled: disabled?.(m), hint: hint?.(m) })),
     { title, className: 'list', onMove: show },
   );
   det.remove();
@@ -1120,14 +1132,15 @@ async function pickMonster(list: MonsterData[], title: string, extra?: (m: Monst
 // `pedigree` is the first parent; the second, then the child, are chosen here.
 async function breeder(pedigree: MonsterData): Promise<void> {
   const all = [...st.party, ...st.ranch];
-  const partner = await pickMonster(all.filter((m) => m !== pedigree), '相手（親2）を えらぶ', (m) => {
-    if (!canBreed(m)) return `Lv${m.level}`;
+  const partner = await pickMonster(all.filter((m) => m !== pedigree), '相手（親2）を えらぶ', (m) => `+${m.plus} Lv${m.level}`, (m) => !canBreed(m), (m) => {
+    if (!canBreed(m)) return `Lv${BREED_LEVEL}から 配合できる`;
     // (the other way round may make something else: shown too)
     const name = (sp: Species) => (st.seen.includes(sp.id) ? sp.name : '？？？');
     const r = breedResult(pedigree, m);
     const s = breedResult(m, pedigree);
-    return r === s ? `→ ${name(r)}` : `→ ${name(r)} / ${name(s)}`;
-  }, (m) => !canBreed(m));
+    const later = breedLater(pedigree, m).length ? '　★ ＋が もっと 高ければ ほかの 子も…' : '';
+    return `子は ＋${breedPlus(pedigree, m)}　${r === s ? name(r) : `${name(r)} / ${name(s)}`}${later}`;
+  });
   if (!partner) return;
   const baby = await chooseChild(pedigree, partner);
   if (!baby) return;
@@ -1163,7 +1176,9 @@ async function chooseChild(pedigree: MonsterData, partner: MonsterData): Promise
     const KIND = { cross: '親1×親2', reverse: '親2×親1', pedigree: '親1と同じ', partner: '親2と同じ' } as const;
     const kind = (m: MonsterData) => KIND[choices[babies.indexOf(m)].from];
     for (;;) {
-      const baby = await pickMonster(babies, `生まれる子 (+${babies[0].plus})`, kind);
+      // (what they would make were the line further on is told of too)
+      const later = breedLater(pedigree, partner).map((sp) => `${st.seen.includes(sp.id) ? sp.name : `？？？（★${sp.rank}）`}は ＋${needOf(sp)}から`);
+      const baby = await pickMonster(babies, `生まれる子 (+${babies[0].plus})`, kind, undefined, later.length ? () => `★ ${later.join('、')} 生まれる` : undefined);
       if (!baby) break; // (back to the parents)
       if (await confirm(`${pedigree.name}と ${partner.name}から ${baby.name}(+${baby.plus})が 生まれる。親は いなくなるが よいか？`)) return baby;
     }
@@ -1289,7 +1304,7 @@ async function showBook(): Promise<void> {
         label: seen ? sp.name : '？？？？',
         value: sp.id,
         sub: `${String(number.get(sp.id)).padStart(3, '0')} ${st.owned.includes(sp.id) ? '●' : seen ? '○' : ''}`,
-        hint: seen ? `★${sp.rank}${v ? ` [${v}]` : ''}  ${sp.desc}${sp.weak ? `（${elementName(sp.weak)}に弱い）` : ''}` : 'まだ 出会っていない',
+        hint: seen ? `★${sp.rank}${v ? ` [${v}]` : ''}  ${sp.desc}${sp.weak ? `（${elementName(sp.weak)}に弱い）` : ''}` : sp.rare ? `うわさ: ${rumorOf(sp)}` : 'まだ 出会っていない',
       };
     });
     await menu(items, { title: `${FAMILY_NAME[fam]} ${list.filter((sp) => st.seen.includes(sp.id)).length}/${list.length}`, className: 'list book', cols: 2 });
