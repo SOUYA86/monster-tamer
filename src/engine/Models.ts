@@ -12,6 +12,7 @@ import { NEW_MODELS_9 } from './NewModels9';
 import { NEW_MODELS_10 } from './NewModels10';
 import { NEW_MODELS_11 } from './NewModels11';
 import { NEW_MODELS_12 } from './NewModels12';
+import { NEW_MODELS_13 } from './NewModels13';
 
 function trunkProfile(g = 0, z0 = 6.6, stout = 0): Array<[number, number, number]> {
   const rows: Array<[number, number, number]> = [
@@ -2111,6 +2112,7 @@ export const MODELS: Record<string, Voxels> = {
   ...NEW_MODELS_10,
   ...NEW_MODELS_11,
   ...NEW_MODELS_12,
+  ...NEW_MODELS_13,
   blob: BLOB,
   splitter: SPLITTER,
   regenslime: REGENSLIME,

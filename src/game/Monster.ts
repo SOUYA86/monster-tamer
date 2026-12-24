@@ -1,4 +1,4 @@
-import { FAMILY_RECIPES, GROWTH, KIT_MAX, LEARN, LEARN_MIN_LEVEL, SECRETS, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, baseOf, evolveAny, lineOf, speciesSet, variantOf, type Area, type Species, type Stats } from './data';
+import { needOf, FAMILY_RECIPES, GROWTH, KIT_MAX, LEARN, LEARN_MIN_LEVEL, SECRETS, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, baseOf, evolveAny, lineOf, speciesSet, variantOf, type Area, type Species, type Stats } from './data';
 
 // One monster: a wild one met in battle or one of the player's own.
 
@@ -277,34 +277,49 @@ export function healFull(m: MonsterData): void {
 
 export const BREED_LEVEL = 10;
 
-// The child: an exact recipe for the two species (by their original forms) first. Otherwise, when the
-// partner is a variant, the pedigree's own species in the partner's form. Otherwise a family recipe, or a
-// monster of the pedigree's family a rank above the parents; and a variant pedigree passes its form on.
+// The child, the first of these that the line is up to:
+// 1. what an exact recipe for the two species (by their original forms) says, the one asking the most first;
+// 2. when the partner is a variant, the pedigree's own species in the partner's form;
+// 3. what the recipe for the two families says;
+// 4. a monster of the pedigree's family.
+// A variant pedigree passes its form on. Every ★4 and ★5 asks for a +value (needOf); and but for the exact recipes, a
+// child is a rank above its parents' average at the most, a ★5 never comes of the families, nor a ★5 form of lesser
+// parents, nor a rare one at all.
 export function breedResult(pedigree: MonsterData, partner: MonsterData): Species {
   const a = speciesOf(pedigree);
   const b = speciesOf(partner);
   const ba = baseOf(a);
   const bb = baseOf(b);
-  const exact = SPECIES_RECIPES.find(([p, q]) => p === ba.id && q === bb.id);
-  if (!exact && b.variant) {
+  const plus = breedPlus(pedigree, partner);
+  const cap = Math.floor((a.rank + b.rank) / 2) + 1;
+  const ready = (sp: Species | undefined, exact = false): sp is Species =>
+    !!sp && needOf(sp) <= plus && (exact || sp.rank <= cap) && !(sp.variant && sp.rank >= 5 && Math.min(a.rank, b.rank) < 4);
+  const inForm = (sp: Species, exact = false): Species | undefined => {
+    const v = a.variant && variantOf(sp.id, a.variant);
+    return ready(v || undefined, exact) ? (v as Species) : ready(sp, exact) ? sp : undefined;
+  };
+  for (const id of recipesFor(ba, bb)) {
+    const child = inForm(SPECIES_BY_ID[id], true);
+    if (child) return child;
+  }
+  if (b.variant) {
     const v = variantOf(ba.id, b.variant);
-    if (v) return v;
+    if (ready(v)) return v;
   }
-  let child: Species;
-  if (exact) child = SPECIES_BY_ID[exact[2]];
-  else {
-    const fam = FAMILY_RECIPES.find(([p, q]) => p === ba.family && q === bb.family);
-    if (fam) child = SPECIES_BY_ID[fam[2]];
-    else {
-      // Same family as the pedigree: a rank up from the parents' average (not past what that family has).
-      const want = Math.min(5, Math.floor((ba.rank + bb.rank) / 2) + 1);
-      const pool = SPECIES.filter((sp) => !sp.parent && sp.family === ba.family && sp.rank <= want && sp.rank < 5);
-      pool.sort((x, y) => y.rank - x.rank || (x.id === ba.id ? 1 : -1));
-      child = pool[0] ?? ba;
-    }
-  }
-  if (a.variant) return variantOf(child.id, a.variant) ?? child;
-  return child;
+  const fam = FAMILY_RECIPES.find(([p, q]) => p === ba.family && q === bb.family);
+  const own = SPECIES.filter((sp) => !sp.parent && !sp.rare && sp.family === ba.family && sp.rank < 5 && ready(sp));
+  own.sort((x, y) => y.rank - x.rank || +(x.id === ba.id) - +(y.id === ba.id));
+  return (fam && inForm(SPECIES_BY_ID[fam[2]])) ?? (own[0] && inForm(own[0])) ?? ba;
+}
+function recipesFor(ba: Species, bb: Species): string[] {
+  return SPECIES_RECIPES.filter(([p, q]) => p === ba.id && q === bb.id).map(([, , c]) => c).sort((x, y) => needOf(SPECIES_BY_ID[y]) - needOf(SPECIES_BY_ID[x]));
+}
+
+// What the two would make (either way round) had their line come further: shown as something still to reach.
+export function breedLater(pedigree: MonsterData, partner: MonsterData): Species[] {
+  const [a, b] = [baseOf(speciesOf(pedigree)), baseOf(speciesOf(partner))];
+  const plus = breedPlus(pedigree, partner);
+  return [...new Set([...recipesFor(a, b), ...recipesFor(b, a)])].map((id) => SPECIES_BY_ID[id]).filter((sp) => needOf(sp) > plus);
 }
 
 export function breedPlus(pedigree: MonsterData, partner: MonsterData): number {

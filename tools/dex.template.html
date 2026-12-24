@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>モンスター一覧</title>
-<meta name="claude:search" content="A browsable list of every monster in an original monster-taming RPG: 733 species (400 originals, most with one elemental form), each drawn as a small voxel sprite. Filter by family, rank and elemental form, search by name or skill, and open a card to see stats, skills, where it lives and how to breed it. Like a creature encyclopedia or bestiary in a retro Japanese RPG.">
+<meta name="claude:search" content="A browsable list of every monster in an original monster-taming RPG: 752 species (419 originals, most with one elemental form), each drawn as a small voxel sprite. Filter by family, rank and elemental form, search by name or skill, and open a card to see stats, skills, where it lives and how to breed it. Like a creature encyclopedia or bestiary in a retro Japanese RPG.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
 <style>
@@ -86,7 +86,7 @@ footer{color:var(--dim);font-size:13px;text-align:center;padding:0 16px 32px}
 <header class="band">
   <div class="in">
     <h1>モンスター一覧</h1>
-    <p class="lead">ぜんぶで <b id="total">733</b> 種。原種 <b id="nbase">400</b> 種と、炎・雪・雷・毒・闇・光・鋼・巨・風の どれかを まとった 変種 <b id="nvar">333</b> 種。カードを えらぶと 能力・とくぎ・体質・すみか・配合が 見られます。</p>
+    <p class="lead">ぜんぶで <b id="total">752</b> 種。原種 <b id="nbase">419</b> 種と、炎・雪・雷・毒・闇・光・鋼・巨・風の どれかを まとった 変種 <b id="nvar">333</b> 種。カードを えらぶと 能力・とくぎ・体質・すみか・配合が 見られます。</p>
     <div id="hero" aria-label="原種の モンスターたち"></div>
   </div>
 </header>
@@ -95,10 +95,10 @@ footer{color:var(--dim);font-size:13px;text-align:center;padding:0 16px 32px}
     <input id="q" type="search" placeholder="名前・とくぎで さがす" aria-label="名前・とくぎで さがす">
     <select id="fam" aria-label="系統"><option value="">すべての系統</option></select>
     <select id="var" aria-label="すがた"><option value="">すべての すがた</option></select>
-    <select id="rank" aria-label="ランク"><option value="">すべての★</option><option value="1">★1</option><option value="2">★2</option><option value="3">★3</option><option value="4">★4</option><option value="5">★5</option></select>
+    <select id="rank" aria-label="ランク"><option value="">すべての★</option><option value="1">★1</option><option value="2">★2</option><option value="3">★3</option><option value="4">★4</option><option value="5">★5</option><option value="rare">配合だけの レア</option></select>
     <select id="sort" aria-label="ならびかえ"><option value="no">図鑑順</option><option value="rank">ランク順</option><option value="hp">HP順</option><option value="atk">攻撃順</option><option value="def">守備順</option><option value="agi">素早さ順</option><option value="wis">賢さ順</option></select>
     <button id="reset" class="btn" type="button">リセット</button>
-    <span class="count"><b id="count">733</b> 種を表示中</span>
+    <span class="count"><b id="count">752</b> 種を表示中</span>
   </div>
 </div>
 <main><div id="grid"></div></main>

@@ -293,7 +293,7 @@ export class Battle {
         b.data.hp = Math.max(0, b.data.hp - dmg);
         steps.push({ text: [`${this.label(b)}は 毒で ${dmg}の ダメージ！`, ...(b.data.hp <= 0 ? [`${this.label(b)}は たおれた！`] : [])], fx: 'status', hits: [{ target: b, amount: dmg, ko: b.data.hp <= 0 }] });
       }
-      const regen = b.traits.has('fujimi') ? 6 : b.traits.has('regen2') ? 8 : b.traits.has('regen') ? 16 : 0;
+      const regen = b.traits.has('fujimi') ? 6 : b.traits.has('regen2') || b.traits.has('tsukinuinochi') ? 8 : b.traits.has('regen') ? 16 : 0;
       if (regen && b.data.hp > 0 && b.data.hp < b.stats.hp) {
         const got = Math.min(b.stats.hp - b.data.hp, Math.max(1, Math.floor(b.stats.hp / regen)));
         b.data.hp += got;
@@ -459,6 +459,7 @@ export class Battle {
     return b.traits.has('adversity') && b.data.hp <= b.stats.hp / 3 ? 1.5 : 1;
   }
   cost(b: Battler, sk: Skill): number {
+    if (b.traits.has('tsukinuinochi')) return 0;
     const mp = b.traits.has('overcast') ? Math.ceil(sk.mp * 1.5) : sk.mp;
     return b.traits.has('mpSave') ? Math.ceil(mp / 2) : mp;
   }
