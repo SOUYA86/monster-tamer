@@ -27,6 +27,8 @@ export interface GameState {
   joined?: string[]; // lands whose boss has joined
   keys?: Record<string, number>; // visits left to each key's room
   keyLv?: number; // the level the key's room it is in was made for
+  // The colosseum: the farthest bout won, the most won in one run from the first, and experience not yet handed out.
+  arena?: { far: number; run: number; exp: number };
   deeds?: { bred: number; star: number; bought: number; lost: number }; // what the townspeople take note of
 }
 

@@ -116,6 +116,7 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
 .town-list, .town-side, .menu-list { scrollbar-width: thin; scrollbar-color: #667 transparent; }
 .town-side { flex: 1; min-width: 0; overflow: hidden auto; font-size: 0.86em; line-height: 1.45; }
 .town-side .portrait { margin-top: -0.4em; width: 20%; }
+.town[hidden] { display: none; }
 .area-facts { display: grid; grid-template-columns: auto 1fr; column-gap: 0.8em; }
 .area-facts span { color: #aab; white-space: nowrap; }
 .area-facts b { font-weight: normal; color: #fff; }
@@ -133,6 +134,10 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
   .town-body { flex-direction: column; gap: 0.3em; }
   .town-list { flex: 0 0 46%; border-right: none; border-bottom: 1px solid #556; }
   .town-tab { padding: 0.12em 0.45em; }
+  /* (five tabs fill the width: the gold and the menu go on a line of their own over them) */
+  .town-tabs { flex-wrap: wrap; row-gap: 0.25em; }
+  .town-tabs::before { content: ''; order: -1; flex-basis: 100%; }
+  .town-gold, .town-menu { order: -2; }
   .in-town .menu.list:not(.book) { right: 2%; max-width: none; max-height: 44%; }
   .in-town .panel.detail { left: 2%; width: auto; top: 49%; }
 }

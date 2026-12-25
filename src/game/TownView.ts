@@ -76,6 +76,11 @@ export class TownView {
     this.show(0, true);
   }
 
+  // Out of the way while a bout is fought.
+  hide(on: boolean): void {
+    this.root.hidden = on;
+  }
+
   close(): void {
     this.release();
     this.root.remove();
@@ -204,10 +209,11 @@ export class TownView {
         if (spr) ctx.drawImage(row!.known ? spr : shadowOf(spr), Math.round(mid + 236), Math.round(SCENE_H - spr.height * 1.35 + 2), spr.width * 1.35, spr.height * 1.35);
       }
     } else {
+      if (this.cur.id === 'arena') paintArena(ctx, mid + 130, SCENE_H - 14, time);
       drawFigure(ctx, this.cur.model, this.cur.color, { dx: -1, dy: 1 }, mid + 90, y, time, false);
       if (this.cur.id === 'shop') paintStall(ctx, mid + 150, SCENE_H - 8);
       else if (this.cur.id === 'breed') paintAltar(ctx, mid + 190, SCENE_H - 6, time);
-      else {
+      else if (this.cur.id === 'ranch') {
         ranch.slice(0, 4).forEach((m, i) => {
           const sp = speciesOf(m);
           drawFigure(ctx, sp.model, sp.color, { dx: i % 2 ? 1 : -1, dy: 1 }, mid + 146 + i * 46, y - 6 + (i % 2) * 5, time + i * 430, false, sp.tints, sp.variant);
@@ -344,6 +350,35 @@ function paintAltar(g: CanvasRenderingContext2D, x: number, base: number, time: 
   g.fill();
   g.fillStyle = '#58b8a0';
   for (const [dx, dy, r] of [[-6, -6, 4], [5, 2, 3.4], [-3, 9, 3]]) { g.beginPath(); g.arc(x + 40 + dx, base - 43 + dy, r, 0, 7); g.fill(); }
+}
+
+// The colosseum seen from the street: two rows of arches, and flags on the wall.
+function paintArena(g: CanvasRenderingContext2D, x: number, base: number, time: number): void {
+  g.fillStyle = '#c8b088';
+  g.fillRect(x, base - 92, 214, 92);
+  g.fillStyle = '#dcc8a0';
+  for (const y of [92, 50]) g.fillRect(x - 5, base - y - 5, 224, 7);
+  g.fillStyle = '#4a3828';
+  for (const [y, h] of [[52, 26], [2, 34]]) {
+    for (let i = 0; i < 6; i++) {
+      const ax = x + 11 + i * 34;
+      g.fillRect(ax, base - y - h + 10, 22, h - 10);
+      g.beginPath();
+      g.arc(ax + 11, base - y - h + 10, 11, Math.PI, 0);
+      g.fill();
+    }
+  }
+  [['#c84a40', 20], ['#4a70b0', 107], ['#c84a40', 194]].forEach(([c, dx], i) => {
+    const fx = x + (dx as number);
+    g.fillStyle = '#5a4630';
+    g.fillRect(fx, base - 124, 3, 28);
+    g.fillStyle = c as string;
+    g.beginPath();
+    g.moveTo(fx + 3, base - 124);
+    g.lineTo(fx + 25, base - 117 + Math.sin(time / 260 + i) * 3);
+    g.lineTo(fx + 3, base - 109);
+    g.fill();
+  });
 }
 
 function paintFence(g: CanvasRenderingContext2D, x: number, base: number, w: number): void {

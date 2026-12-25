@@ -78,15 +78,17 @@ const PIECES: Record<string, number> = {
   trainhall: 12, 'boss:trainhall': 20,
   vault: 23, 'boss:vault': 26,
   phantom: 3, 'boss:phantom': 36,
+  arena: 28, // 果てなき行列
   breed: 3, // 鍾乳洞の子守歌
 };
 
 export function music(what: string): void {
+  if (what === 'arena' && wanted === what && unlocked) return; // (plays on from bout to bout)
   wanted = what;
   const n = PIECES[what] ?? PIECES.town;
   sound.musicBack();
   // Every piece opens with eight bars without its tune, about as long as a whole fight: in battle only the last two.
-  const fight = what === 'battle' || what.startsWith('boss:');
+  const fight = what === 'battle' || what === 'arena' || what.startsWith('boss:');
   sound.setTrial(n, fight ? 2 : undefined);
 }
 

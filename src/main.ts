@@ -4,7 +4,7 @@ import { RARES, needOf, rumorOf, AREAS, MAIN_AREAS, areaAt, areaById, tierOf, EL
 import { ITEMS, ITEM_ORDER, peddlerStock, rollDrop, rollPrize, shopStock, type Ware } from './game/items';
 import {
   BREED_LEVEL, type MonsterData, TACTIC_NAME, bossTeam, wildOne, breed, breedChoices, breedLater, breedPlus, breedResult,
-  createMonster, expToNext, healFull, knownOf, learnNew, maxLevel, poolOf, settleLearn, skillsOf, speciesOf, statsOf, traitsOf,
+  createMonster, expToNext, gainExp, healFull, knownOf, learnNew, maxLevel, poolOf, settleLearn, skillsOf, speciesOf, statsOf, traitsOf,
 } from './game/Monster';
 import { PARTY_MAX, type GameState, addItem, isOpen, addMonster, hasSave, load, newGame, save, takeItem } from './game/State';
 import {
@@ -13,7 +13,8 @@ import {
 } from './game/Field';
 import { Battle, type Battler } from './game/Battle';
 import { type TownRow, TownView } from './game/TownView';
-import { BattleScene, wait } from './game/BattleScene';
+import { BattleScene, ranchShare, wait } from './game/BattleScene';
+import { arenaKinds, arenaTeam, boutLevel, isBigBout, restAfter } from './game/Arena';
 import { block, confirm, fitPanel, hideMessage, menu, panel, say, uiBusy, uiKey, type MenuItem } from './game/Ui';
 import { isMuted, music, setMuted, sfx, sound, unlockAudio } from './game/Sfx';
 import { getSprite, tickWarm, warm, warmLeft } from './engine/Sprite';
@@ -528,6 +529,7 @@ function openTown(): void {
     { id: 'ranch', label: '牧場', keeper: '牧場番', model: 'smith', color: '#7a6040', say: () => '「おう、なかまの 入れかえかい？ 牧場の まものは わしが あずかっとるぞ。」', rows: ranchRows, news: newsOf('ranchback', () => st.party.length + st.ranch.length >= 20, ['牧場番「おう！ まものが 20匹とは にぎやかに なったなあ！」', '「じつは 町の うらに もうひとつ 放牧地が あってな。暴れんぼう ぞろいだが… 見てくるか？」']) },
     { id: 'breed', label: '配合', keeper: '配合師', model: 'seer', color: '#6a4aa0', say: breedSay, rows: breedRows, start: () => 2, news: () => breedNews1() ?? breedNews2() },
     { id: 'shop', label: 'お店', keeper: '道具屋', model: 'gambler', color: '#b05a30', say: () => '「いらっしゃい！ 旅の おともに どうぐは いかが？」', rows: shopRows, news: newsOf('market', () => st.deeds!.bought >= 30, ['道具屋「いつも ごひいきに！ 30こも 買ってくれた お得意さまには とくべつだ。」', '「まよなかに だけ ひらく 市場が あるんだ。めずらしい まものも あつまってくるよ。」']) },
+    { id: 'arena', label: 'コロシアム', keeper: '闘技場の主', model: 'rival', color: '#a04a4a', say: () => '「勝って 勝って 勝ちぬけ！ 負けたら そこまでだ！」', rows: arenaRows, news: () => (st.arena?.exp && !busy ? payArena : null) },
   ], () => st.gold, fieldMenu);
   save(st);
 }
@@ -775,6 +777,155 @@ async function rumors(): Promise<void> {
   await menu(list.map((sp) => ({
     label: st.seen.includes(sp.id) ? sp.name : '？？？？', value: sp.id, sub: `${KIND[sp.rare!]} ★${sp.rank}${st.owned.includes(sp.id) ? ' ●' : ''}`, hint: `${FAMILY_NAME[sp.family]}　${rumorOf(sp)}`,
   })), { title: 'レアな まものの うわさ', className: 'list book', cols: 2 });
+}
+
+// --- the colosseum ---
+
+const arenaOf = () => (st.arena ??= { far: 0, run: 0, exp: 0 });
+
+function arenaRows(): TownRow[] {
+  const a = st.arena ?? { far: 0, run: 0, exp: 0 };
+  return [
+    { label: 'いどみかた', head: true },
+    { label: '1戦目から', key: 'run', sub: a.run ? `最高${a.run}戦` : '', act: () => enterArena(1), detail: (box) => arenaDetail(box, 1, true) },
+    { label: '続きから', key: 'far', sub: a.far ? `第${a.far + 1}戦〜` : '', disabled: !a.far, act: () => enterArena(a.far + 1), detail: (box) => arenaDetail(box, a.far + 1, false) },
+  ];
+}
+
+// The rules and the record of one of the two ways in, and who waits at its first bout.
+function arenaDetail(box: HTMLElement, from: number, run: boolean): void {
+  const a = st.arena ?? { far: 0, run: 0, exp: 0 };
+  box.innerHTML = `<div class="det-head"><b>${run ? '1戦目から 何戦 勝ちぬけるか' : '最大 第何戦まで 行けるか'}</b></div>
+    <div class="area-facts"><span>きろく</span><b class="lv">${run ? (a.run ? `${a.run}戦 勝ちぬき` : 'まだ ない') : a.far ? `第${a.far}戦 とっぱ` : 'まず 1戦目から いどもう'}</b>
+    <span>あいて</span><b>1戦に 3体。勝つたびに 強くなる（10戦ごとに 強敵）</b>
+    <span>かいふく</span><b>${run ? '1戦ごとに HPと MPが 4分の1、10戦ごとに ぜんぶ もどる' : '1戦ごとに ぜんぶ もどる'}</b>
+    <span>きまり</span><b>どうぐと スカウトは なし。負けたら おわり（ゴールドは へらない）</b>
+    <span>ごほうび</span><b>ゴールドと 経験値。10戦ごとの はじめての とっぱで きのみ</b>
+    <span>第${from}戦</span><b>Lv${boutLevel(from)}</b></div><div class="area-foes"></div>`;
+  for (const sp of arenaKinds(from)) {
+    const c = document.createElement('canvas');
+    c.width = 48;
+    c.height = 68;
+    if (st.seen.includes(sp.id)) { c.title = sp.name; paintIcon(c, sp.id); } else {
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#889';
+      g.font = '26px "DotGothic16", monospace';
+      g.textAlign = 'center';
+      g.fillText('？', 24, 58);
+    }
+    box.querySelector('.area-foes')!.appendChild(c);
+  }
+}
+
+async function enterArena(from: number): Promise<void> {
+  const run = from === 1;
+  if (!(await confirm(run ? '第1戦から いどみますか？' : `第${from}戦から いどみますか？`))) return;
+  const a = arenaOf();
+  const before = { ...a };
+  busy = true;
+  held.clear();
+  sfx.warp();
+  await fadeTo(1);
+  document.body.classList.remove('in-town');
+  town!.hide(true);
+  for (const m of st.party) healFull(m);
+  const prizes: string[] = [];
+  let gold = 0;
+  let wins = 0;
+  let lost = false;
+  for (let n = from; ; n++) {
+    const foes = arenaTeam(n);
+    for (const f of foes) if (!st.seen.includes(f.species)) st.seen.push(f.species);
+    battle = new BattleScene(st.party, foes, null, false, null, true, 1, n);
+    scene = 'battle';
+    fade = 0;
+    const outcome = await battle.run(isBigBout(n) ? `第${n}戦！ 強敵 ${foes[1].name}たちが 立ちはだかる！` : `第${n}戦！ ${foes.map((f) => f.name).join('と ')}が あいてだ！`);
+    if (outcome !== 'win') {
+      lost = outcome === 'lose';
+      break;
+    }
+    wins++;
+    const got = battle.battle.rewards();
+    a.exp += got.exp;
+    gold += got.gold;
+    st.gold += got.gold;
+    if (isBigBout(n) && n > a.far) {
+      const p = rollDrop(5, true)!;
+      addItem(st, p);
+      prizes.push(p);
+    }
+    a.far = Math.max(a.far, n);
+    if (run) a.run = Math.max(a.run, n);
+    battle.cheer();
+    await block(say(`第${n}戦 とっぱ！`, { auto: 700 }));
+    restAfter(st.party, n, !run);
+    battle.refresh();
+    save(st);
+    if (!(await nextBout(n, run))) break;
+    battle.close();
+  }
+  if (lost) sfx.lose();
+  await say(lost ? 'なかまたちは 力つきた…' : wins ? 'ここで きりあげることに した。' : '第1歩を ふみだせずに おわった…');
+  await fadeTo(1);
+  battle!.close();
+  battle = null;
+  for (const m of st.party) healFull(m);
+  document.body.classList.add('in-town');
+  town!.hide(false);
+  scene = 'town';
+  music('town');
+  save(st);
+  await fadeTo(0);
+  const best = run ? a.run > before.run : a.far > before.far;
+  if (best) sfx.sparkle();
+  await say([
+    run ? `けっか: ${wins}戦 勝ちぬき！` : wins ? `けっか: 第${from + wins - 1}戦まで とっぱ！` : `けっか: 第${from}戦を とっぱ できなかった`,
+    best ? `新記録！（これまで ${run ? `${before.run}戦` : `第${before.far}戦`}）` : run ? `（最高記録 ${a.run}戦）` : `（最高記録 第${a.far}戦）`,
+    ...(gold ? [`賞金 ${gold}ゴールドを 手に入れた！`] : []),
+  ]);
+  if (prizes.length) await say(['10戦ごとの とっぱの ごほうびに', `${[...new Set(prizes)].map((p) => `${ITEMS[p].name}${prizes.filter((q) => q === p).length > 1 ? `×${prizes.filter((q) => q === p).length}` : ''}`).join('、')}を もらった！`]);
+  if (a.exp) await payArena();
+  busy = false;
+}
+
+// Between two bouts: on to the next, a change of tactics, or home.
+async function nextBout(n: number, run: boolean): Promise<boolean> {
+  let start = 0;
+  for (;;) {
+    const c = await menu<string>([
+      { label: `第${n + 1}戦へ`, value: 'go', sub: isBigBout(n + 1) ? '強敵' : `Lv${boutLevel(n + 1)}` },
+      { label: 'さくせん', value: 'tactic' },
+      { label: 'ここで やめる', value: 'quit' },
+    ], { title: isBigBout(n) || !run ? 'HPと MPが ぜんぶ もどった' : 'HPと MPが 少し もどった', className: 'setout', cancel: false, start });
+    if (c === 'go') return true;
+    if (c === 'quit') {
+      if (await confirm(run ? 'ここで やめますか？ 続きは「続きから」で いどめます。' : 'ここで やめますか？ 次は この続きから いどめます。')) return false;
+    } else {
+      start = 1;
+      const m = await pickMonster(st.party, 'だれの さくせん？', (x) => TACTIC_NAME[x.tactic]);
+      if (m) await pickTactic(m);
+    }
+  }
+}
+
+// The experience of a run is handed out all at once, when it is over.
+async function payArena(): Promise<void> {
+  const a = arenaOf();
+  const each = Math.max(1, Math.floor(a.exp / st.party.length) + Math.floor(a.exp * 0.15));
+  a.exp = 0;
+  await say(`コロシアムで たたかった なかまは それぞれ ${each}ポイントの 経験値を かくとく！`);
+  for (const m of st.party) {
+    const lines = gainExp(m, each);
+    // (many levels at once: the first and last of them, then what was learned)
+    const ups = lines.filter((l) => l.includes('に あがった！'));
+    const rest = lines.filter((l) => !ups.includes(l));
+    if (ups.length) { sfx.levelup(); await say(ups[ups.length - 1]); }
+    for (let i = 0; i < rest.length; i += 3) await say(rest.slice(i, i + 3));
+    if (m.pending?.length) await settlePending(m);
+  }
+  await ranchShare(st.ranch, each);
+  for (const m of st.party) healFull(m);
+  save(st);
 }
 
 // --- the shop ---
@@ -1177,8 +1328,8 @@ async function chooseChild(pedigree: MonsterData, partner: MonsterData): Promise
     const kind = (m: MonsterData) => KIND[choices[babies.indexOf(m)].from];
     for (;;) {
       // (what they would make were the line further on is told of too)
-      const later = breedLater(pedigree, partner).map((sp) => `${st.seen.includes(sp.id) ? sp.name : `？？？（★${sp.rank}）`}は ＋${needOf(sp)}から`);
-      const baby = await pickMonster(babies, `生まれる子 (+${babies[0].plus})`, kind, undefined, later.length ? () => `★ ${later.join('、')} 生まれる` : undefined);
+      const later = breedLater(pedigree, partner).map((sp) => `${st.seen.includes(sp.id) ? sp.name : `？？？（★${sp.rank}）`} ＋${needOf(sp)}〜`);
+      const baby = await pickMonster(babies, `生まれる子 (+${babies[0].plus})`, kind, undefined, later.length ? () => `★ ${later.join('、')}` : undefined);
       if (!baby) break; // (back to the parents)
       if (await confirm(`${pedigree.name}と ${partner.name}から ${baby.name}(+${baby.plus})が 生まれる。親は いなくなるが よいか？`)) return baby;
     }
@@ -1466,7 +1617,11 @@ async function title(): Promise<void> {
       const land = areaById(st.place);
       const area = land && areaAt(land, st.keyLv);
       if (area && (st.loot?.area !== area.id || !st.loot.folk)) st.loot = scatterLoot(area); // (an older save)
-      if (!area) { openTown(); return; }
+      if (!area) {
+        for (const m of [...st.party, ...st.ranch]) healFull(m); // (the game may have been closed in the middle of the colosseum)
+        openTown();
+        return;
+      }
       const m = areaMap(area, st, st.floor || 1);
       // (a save from before the areas had floors starts at the way in)
       const fits = !!st.floor && !isSolid(m, st.x, st.y) && !objAt(m, st.x, st.y);
