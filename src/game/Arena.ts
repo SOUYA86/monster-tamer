@@ -18,9 +18,21 @@ function dice(seed: number): () => number {
 export const isBigBout = (n: number): boolean => n % 10 === 0; // a strong one in the middle, and a prize for the first win
 
 export const boutLevel = (n: number): number => Math.min(99, 1 + n);
-// How raised they are: from less than a wild one's strength up; beyond level 99 this alone goes on growing.
+// How raised they are: from less than a wild one's strength up to the 50th bout; from there on everything they have grows by
+// 6.5% a bout. Even a party raised as far as breeding goes (level 99, +99) comes to its end around the 120th.
+const STEEP = 0.065;
 export function boutPlus(n: number): number {
-  return Math.round(n <= 50 ? -20 + n * 0.4 : n <= 98 ? (n - 50) * 0.6 : 29 + (n - 98) * 2);
+  return Math.round(n <= 50 ? -20 + n * 0.4 : 40 * (Math.exp((n - 50) * STEEP) - 1));
+}
+
+// Records from when the bouts past the 50th grew slower: the bout that is as strong now as that one was then.
+export function boutNow(old: number): number {
+  if (old <= 50) return old;
+  const might = (n: number, plus: number) => statsOf({ species: SPECIES[0].id, level: boutLevel(n), plus }).hp;
+  const was = might(old, Math.round(old <= 98 ? (old - 50) * 0.6 : 29 + (old - 98) * 2));
+  let n = 50;
+  while (n < old && might(n + 1, boutPlus(n + 1)) <= was) n++;
+  return n;
 }
 
 const byRank = [0, 1, 2, 3, 4, 5].map((r) => SPECIES.filter((s) => s.rank === r && !s.rare));

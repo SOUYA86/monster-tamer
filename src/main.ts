@@ -781,7 +781,7 @@ async function rumors(): Promise<void> {
 
 // --- the colosseum ---
 
-const arenaOf = () => (st.arena ??= { far: 0, run: 0, exp: 0 });
+const arenaOf = () => (st.arena ??= { far: 0, run: 0, exp: 0, v: 2 });
 
 function arenaRows(): TownRow[] {
   const a = st.arena ?? { far: 0, run: 0, exp: 0 };

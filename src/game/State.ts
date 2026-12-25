@@ -1,5 +1,6 @@
 import { type MonsterData, createMonster, expToNext, setNextUid } from './Monster';
 import type { Auras } from './Outing';
+import { boutNow } from './Arena';
 import { AREAS, MAIN_AREAS, SPECIES_BY_ID } from './data';
 
 // Everything that is saved.
@@ -28,7 +29,7 @@ export interface GameState {
   keys?: Record<string, number>; // visits left to each key's room
   keyLv?: number; // the level the key's room it is in was made for
   // The colosseum: the farthest bout won, the most won in one run from the first, and experience not yet handed out.
-  arena?: { far: number; run: number; exp: number };
+  arena?: { far: number; run: number; exp: number; v?: number }; // (v: which scale of bouts the records are on)
   deeds?: { bred: number; star: number; bought: number; lost: number }; // what the townspeople take note of
 }
 
@@ -103,6 +104,7 @@ export function load(): GameState | null {
     }
     st.seen = [...new Set(st.seen.map(fix))];
     st.owned = [...new Set(st.owned.map(fix))];
+    if (st.arena && !st.arena.v) st.arena = { ...st.arena, far: boutNow(st.arena.far), run: boutNow(st.arena.run), v: 2 };
     st.open ??= OLD_LANDS.filter((_, i) => i === 0 || st.cleared.includes(OLD_LANDS[i - 1]));
     // (what an older save did not count is read off the monsters themselves)
     const own = [...st.party, ...st.ranch];
