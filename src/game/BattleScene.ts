@@ -1,6 +1,7 @@
 import { Battle, type Action, type Battler, type Hit, type Opening, type Outcome, type Step } from './Battle';
 import { ITEMS, ITEM_ORDER } from './items';
 import { SKILLS, type Area, type Family, type Species } from './data';
+import { isBigBout } from './Arena';
 import { boonAt } from './Outing';
 import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, healFull, maxLevel, skillsOf, speciesOf } from './Monster';
 import { bulk, getSprite, warm } from '../engine/Sprite';
@@ -115,7 +116,7 @@ export class BattleScene {
 
   sand?: { left: number; turn: number }; // a key's room: the sand there was, and what a turn takes
 
-  constructor(party: MonsterData[], foes: MonsterData[], area: Area | null, boss: boolean, bag: Bag | null = null, spar = false, floor = 1) {
+  constructor(party: MonsterData[], foes: MonsterData[], area: Area | null, boss: boolean, bag: Bag | null = null, spar = false, floor = 1, private readonly bout = 0) {
     this.battle = new Battle(party, foes, boss, spar);
     if (area) this.battle.boon = boonAt(area, floor);
     this.area = area;
@@ -127,7 +128,7 @@ export class BattleScene {
       warm(sp.model, sp.color, b.side === 'ally' ? { dx: 0, dy: -1 } : { dx: 0, dy: 1 }, sp.tints, sp.variant);
     }
     prepareCries([...this.battle.allies, ...this.battle.enemies].map((b) => speciesOf(b.data).model));
-    music(boss && area ? `boss:${area.id}` : 'battle');
+    music(bout ? 'arena' : boss && area ? `boss:${area.id}` : 'battle');
     this.status = document.createElement('div');
     this.status.className = 'win battle-status';
     document.getElementById('ui')!.appendChild(this.status);
@@ -169,14 +170,15 @@ export class BattleScene {
   draw(ctx: CanvasRenderingContext2D, time: number): void {
     const W = ctx.canvas.width;
     const H = ctx.canvas.height;
-    const [top, bottom] = this.area?.sky ?? ['#202840', '#606a90'];
+    const [top, bottom] = this.area?.sky ?? (this.bout ? ['#5a9ad8', '#cfe4f0'] : ['#202840', '#606a90']);
     const g = ctx.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, top);
     g.addColorStop(0.52, bottom);
-    g.addColorStop(0.53, this.area?.ground ?? '#4a6a40');
+    g.addColorStop(0.53, this.area?.ground ?? (this.bout ? '#c8a870' : '#4a6a40'));
     g.addColorStop(1, '#202018');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
+    if (this.bout) ctx.drawImage(stands(W, H), 0, Math.sin(time / 300) > 0.6 ? -1 : 0);
     ctx.save();
     const sk = 1 - (time - this.shakeAt) / 380;
     if (sk > 0) ctx.translate((Math.random() - 0.5) * this.shakeMag * sk * 2, (Math.random() - 0.5) * this.shakeMag * sk);
@@ -233,6 +235,14 @@ export class BattleScene {
       ctx.fillRect(W - 128, H * 0.36, 120, 26);
       ctx.fillStyle = left < 100 ? '#ff8060' : '#f0d890';
       ctx.fillText(`のこり砂 ${left}`, W - 16, H * 0.36 + 19);
+    }
+    if (this.bout) {
+      ctx.font = '18px "DotGothic16", monospace';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(W - 98, H * 0.215, 90, 28);
+      ctx.fillStyle = isBigBout(this.bout) ? '#ff9a70' : '#ffe080';
+      ctx.fillText(`第${this.bout}戦`, W - 16, H * 0.215 + 21);
     }
     // battle start: bars wipe open
     const intro = (time - this.startTime) / 450;
@@ -1152,7 +1162,7 @@ export class BattleScene {
           { label: 'スカウト', value: 'scout', hint: '力を見せて なかまに さそう', disabled: this.battle.boss || this.battle.spar },
           { label: 'どうぐ', value: 'item', hint: 'テイマーが どうぐを つかう（なかまは さくせんどおりに うごく）', disabled: !this.bag },
           { label: 'さくせん', value: 'tactic', hint: 'なかまの たたかいかたを かえる' },
-          this.battle.spar ? { label: 'こうさん', value: 'run', hint: '手合わせを やめる' } : { label: 'にげる', value: 'run', hint: 'たたかいから にげる' },
+          this.battle.spar ? { label: 'こうさん', value: 'run', hint: this.bout ? '負けを みとめて ちょうせんを おわる' : '手合わせを やめる' } : { label: 'にげる', value: 'run', hint: 'たたかいから にげる' },
         ],
         { className: 'cmd', cancel: false, cols: 2 },
       );
@@ -1211,14 +1221,20 @@ export class BattleScene {
       if (b.data.pending?.length) await onLearn?.(b.data);
     }
     // Those left at the ranch get a share too. (What they learn with no room for it waits for the menu.)
-    const growing = ranch.filter((m) => m.level < maxLevel(m));
-    if (growing.length) {
-      const share = Math.max(1, Math.floor(each * RANCH_SHARE));
-      const up = growing.filter((m) => gainExp(m, share).length);
-      const names = up.slice(0, 3).map((m) => `${m.name}は レベル${m.level}に あがった！`);
-      if (up.length > 3) names.push(`ほかに ${up.length - 3}匹も レベルが あがった！`);
-      await say([`牧場の まものたちも ${share}ポイントの 経験値を かくとく！`, ...names], up.length ? undefined : { auto: 700 });
+    await ranchShare(ranch, each);
+  }
+
+  // A bout won: the cheers, and the party with what it has got back.
+  cheer(): void {
+    sfx.win();
+    this.cheerAt = performance.now();
+  }
+  refresh(): void {
+    for (const b of this.battle.allies) {
+      if (b.data.hp > 0 && this.gone.has(b)) { this.gone.delete(b); this.reviveAt.set(b, performance.now()); }
+      this.shownHp.set(b, b.data.hp);
     }
+    this.paintStatus();
   }
 
   get dropRate(): number {
@@ -1228,6 +1244,61 @@ export class BattleScene {
   get joinedMonster(): MonsterData | null {
     return this.battle.scouted;
   }
+}
+
+// Those at the ranch get part of what each fighter got.
+export async function ranchShare(ranch: MonsterData[], each: number): Promise<void> {
+  const growing = ranch.filter((m) => m.level < maxLevel(m));
+  if (!growing.length) return;
+  const share = Math.max(1, Math.floor(each * RANCH_SHARE));
+  const up = growing.filter((m) => gainExp(m, share).length);
+  const names = up.slice(0, 3).map((m) => `${m.name}は レベル${m.level}に あがった！`);
+  if (up.length > 3) names.push(`ほかに ${up.length - 3}匹も レベルが あがった！`);
+  await say([`牧場の まものたちも ${share}ポイントの 経験値を かくとく！`, ...names], up.length ? undefined : { auto: 700 });
+}
+
+// The colosseum's stands, full of people: painted once.
+let standsCanvas: HTMLCanvasElement | null = null;
+function stands(W: number, H: number): HTMLCanvasElement {
+  if (standsCanvas?.width === W) return standsCanvas;
+  const c = (standsCanvas = document.createElement('canvas'));
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  const foot = Math.round(H * 0.53) + 1;
+  const top = Math.round(H * 0.26);
+  const rows = 5;
+  const step = (foot - 30 - top) / rows;
+  for (let r = 0; r < rows; r++) {
+    const y = top + r * step;
+    g.fillStyle = r % 2 ? '#a08a68' : '#ae9874';
+    g.fillRect(0, y, W, step + 1);
+    g.fillStyle = 'rgba(0,0,0,0.18)';
+    g.fillRect(0, y + step - 3, W, 3);
+    for (let x = (r % 2) * 9 - 4; x < W; x += 18) {
+      const h = hashf(x * 3 + r * 71);
+      if (h < 0.12) continue;
+      const cx = x + h * 6;
+      const cy = y + step - 15 - hashf(x + r) * 3;
+      g.fillStyle = ['#7a4848', '#48607a', '#5a7048', '#7a6a40', '#6a5078'][Math.floor(h * 97) % 5];
+      g.fillRect(cx - 5, cy + 6, 11, 9);
+      g.fillStyle = ['#d8b898', '#c8a080', '#a88060'][Math.floor(h * 31) % 3];
+      g.fillRect(cx - 3, cy - 1, 7, 7);
+      g.fillStyle = ['#3a2a20', '#6a4a28', '#28283a'][Math.floor(h * 53) % 3];
+      g.fillRect(cx - 4, cy - 3, 9, 3);
+    }
+  }
+  g.fillStyle = 'rgba(20,16,30,0.28)'; // (behind the fighters: dimmed)
+  g.fillRect(0, top, W, foot - top);
+  g.fillStyle = '#8a7452';
+  g.fillRect(0, foot - 30, W, 30);
+  g.fillStyle = '#c0a67a';
+  g.fillRect(0, foot - 32, W, 5);
+  g.fillStyle = '#4a3828';
+  for (let x = 40; x < W; x += 128) {
+    g.fillRect(x, foot - 18, 34, 18);
+  }
+  return c;
 }
 
 const RISE_TIME = 1300;
