@@ -1,6 +1,7 @@
 import { ELEMENT_NAME, SKILLS, STATUS_NAME, TRAITS, resistOf, type Element, type Skill, type Stats, type StatusId } from './data';
 import { type MonsterData, skillsOf, speciesOf, statsOf, traitsOf } from './Monster';
 import { ITEMS } from './items';
+import { planAllies } from './Tactics';
 
 // The rules of a battle, with no drawing: each turn is worked out into a list of steps the view plays back.
 
@@ -111,57 +112,55 @@ export class Battle {
 
   // --- AI ---------------------------------------------------------------------
 
+  // One of the party picks by weighing it all (Tactics.ts); what they meet goes more by its mood.
   choose(b: Battler): Action {
-    const foes = this.alive(b.side === 'ally' ? 'enemy' : 'ally');
-    const friends = this.alive(b.side);
+    if (b.side === 'ally') return planAllies(this, [b]).get(b) ?? { kind: 'attack' };
+    const foes = this.alive('ally');
+    const friends = this.alive('enemy');
     const tactic = b.data.tactic; // (a wild one's is 'free'; the hard lands' bosses go for the attack)
     const usable = b.seal > 0 ? [] : skillsOf(b.data).map((id) => SKILLS[id]).filter((sk) => this.cost(b, sk) <= b.data.mp);
     const weakest = friends.reduce((w, f) => (f.data.hp / f.stats.hp < w.data.hp / w.stats.hp ? f : w), friends[0]);
-    const hurt = weakest && weakest.data.hp / weakest.stats.hp < (tactic === 'heal' ? 0.6 : 0.35);
-    const fallen = (b.side === 'ally' ? this.allies : this.enemies).filter((f) => f.data.hp <= 0);
-    if (tactic !== 'save' && fallen.length) {
+    const hurt = weakest && weakest.data.hp / weakest.stats.hp < 0.35;
+    const fallen = this.enemies.filter((f) => f.data.hp <= 0);
+    if (fallen.length) {
       const rev = usable.find((sk) => sk.kind === 'revive');
       if (rev && Math.random() < 0.8) return { kind: 'skill', skill: rev.id, target: fallen[0] };
     }
-    if (tactic !== 'save') {
-      const ailing = friends.find((f) => f.poison || f.sleep > 0 || f.paralyze > 0 || f.confuse > 0 || f.seal > 0);
-      const cure = usable.find((sk) => sk.kind === 'cure');
-      if (ailing && cure && Math.random() < 0.7) return { kind: 'skill', skill: cure.id, target: ailing };
-    }
-    if (tactic !== 'save' && hurt) {
+    const ailing = friends.find((f) => f.poison || f.sleep > 0 || f.paralyze > 0 || f.confuse > 0 || f.seal > 0);
+    const cure = usable.find((sk) => sk.kind === 'cure');
+    if (ailing && cure && Math.random() < 0.7) return { kind: 'skill', skill: cure.id, target: ailing };
+    if (hurt) {
       const heal = usable.find((sk) => sk.kind === 'heal');
       if (heal) return { kind: 'skill', skill: heal.id, target: weakest };
     }
-    if (tactic !== 'save' && tactic !== 'heal' || (tactic === 'heal' && Math.random() < 0.3)) {
-      const offense = usable.filter((sk) => sk.kind !== 'heal' && sk.kind !== 'revive' && sk.kind !== 'cure' && sk.kind !== 'field' && (!sk.selfDestruct || b.data.hp < b.stats.hp * 0.3) && ((sk.kind !== 'buff' && sk.kind !== 'debuff') || Math.random() < 0.25));
-      const chance = tactic === 'attack' ? 0.55 : 0.4;
-      if (offense.length && Math.random() < chance) {
-        // Prefer a skill hitting all foes when there are several, and one the target is weak to.
-        const scored = offense.map((sk) => {
-          let score = sk.kind === 'magic' ? sk.power : sk.kind === 'physical' ? sk.power * (sk.hits ?? 1) * b.stats.atk * (sk.pierce ? 0.7 : 0.5) : 8;
-          if (sk.signature) score *= 1.25;
-          if (sk.target === 'enemies') score *= Math.min(foes.length, 3) * 0.7;
-          const els = elementsOf(sk);
-          if (foes.some((f) => els.includes(speciesOf(f.data).weak!))) score *= 1.5;
-          if (sk.crit) score *= 2;
-          if (sk.kind === 'magic' && (b.traits.has('magicUp') || b.traits.has('magicUp2') || b.traits.has('madou'))) score *= 1.3;
-          if (sk.element && b.traits.has(`master_${sk.element}`)) score *= 1.3;
-          if (sk.useDef) score *= b.stats.def / Math.max(1, b.stats.atk);
-          if (sk.element && foes.every((f) => this.skillFactor(f, sk, b).k <= 0)) score *= 0.05;
-          if (sk.breath) score = sk.power * (1 + this.attackPower(b) / 60) / (1 + b.stats.wis / 60) * (sk.target === 'enemies' ? Math.min(foes.length, 3) * 0.7 : 1);
-          if (sk.kind === 'mpdrain') score = b.data.mp < b.stats.mp / 3 ? 20 : 2;
-          if (sk.selfDestruct) score = b.data.hp < b.stats.hp * 0.3 ? 60 : 0;
-          if (sk.kind === 'status') score = sk.target === 'enemies' && foes.length > 1 ? 18 : foes.length > 1 ? 14 : 6;
-          if (sk.kind === 'debuff') score = sk.target === 'enemies' && foes.length > 1 ? 14 : 8;
-          if (sk.secret && (sk.sure || sk.buffs)) score *= 1.6;
-          return { sk, score: score * rnd(0.7, 1.3) };
-        });
-        scored.sort((x, y) => y.score - x.score);
-        const sk = scored[0].sk;
-        let target: Battler | undefined;
-        if (sk.target === 'enemy') target = this.pickTarget(foes, elementsOf(sk));
-        return { kind: 'skill', skill: sk.id, target };
-      }
+    const offense = usable.filter((sk) => sk.kind !== 'heal' && sk.kind !== 'revive' && sk.kind !== 'cure' && sk.kind !== 'field' && (!sk.selfDestruct || b.data.hp < b.stats.hp * 0.3) && ((sk.kind !== 'buff' && sk.kind !== 'debuff') || Math.random() < 0.25));
+    const chance = tactic === 'attack' ? 0.55 : 0.4;
+    if (offense.length && Math.random() < chance) {
+      // Prefer a skill hitting all foes when there are several, and one the target is weak to.
+      const scored = offense.map((sk) => {
+        let score = sk.kind === 'magic' ? sk.power : sk.kind === 'physical' ? sk.power * (sk.hits ?? 1) * b.stats.atk * (sk.pierce ? 0.7 : 0.5) : 8;
+        if (sk.signature) score *= 1.25;
+        if (sk.target === 'enemies') score *= Math.min(foes.length, 3) * 0.7;
+        const els = elementsOf(sk);
+        if (foes.some((f) => els.includes(speciesOf(f.data).weak!))) score *= 1.5;
+        if (sk.crit) score *= 2;
+        if (sk.kind === 'magic' && (b.traits.has('magicUp') || b.traits.has('magicUp2') || b.traits.has('madou'))) score *= 1.3;
+        if (sk.element && b.traits.has(`master_${sk.element}`)) score *= 1.3;
+        if (sk.useDef) score *= b.stats.def / Math.max(1, b.stats.atk);
+        if (sk.element && foes.every((f) => this.skillFactor(f, sk, b).k <= 0)) score *= 0.05;
+        if (sk.breath) score = sk.power * (1 + this.attackPower(b) / 60) / (1 + b.stats.wis / 60) * (sk.target === 'enemies' ? Math.min(foes.length, 3) * 0.7 : 1);
+        if (sk.kind === 'mpdrain') score = b.data.mp < b.stats.mp / 3 ? 20 : 2;
+        if (sk.selfDestruct) score = b.data.hp < b.stats.hp * 0.3 ? 60 : 0;
+        if (sk.kind === 'status') score = sk.target === 'enemies' && foes.length > 1 ? 18 : foes.length > 1 ? 14 : 6;
+        if (sk.kind === 'debuff') score = sk.target === 'enemies' && foes.length > 1 ? 14 : 8;
+        if (sk.secret && (sk.sure || sk.buffs)) score *= 1.6;
+        return { sk, score: score * rnd(0.7, 1.3) };
+      });
+      scored.sort((x, y) => y.score - x.score);
+      const sk = scored[0].sk;
+      let target: Battler | undefined;
+      if (sk.target === 'enemy') target = this.pickTarget(foes, elementsOf(sk));
+      return { kind: 'skill', skill: sk.id, target };
     }
     return { kind: 'attack', target: this.pickTarget(foes) };
   }
@@ -230,7 +229,11 @@ export class Battle {
     }
     type Planned = { b: Battler; act: Action; speed: number };
     const plan: Planned[] = [];
-    if (!opening || (typeof opening === 'object' && 'item' in opening)) for (const b of this.alive('ally')) plan.push({ b, act: orders.get(b.data.uid) ?? this.choose(b), speed: 0 });
+    if (!opening || (typeof opening === 'object' && 'item' in opening)) {
+      const own = this.alive('ally');
+      const left = planAllies(this, own.filter((b) => !orders.has(b.data.uid)));
+      for (const b of own) plan.push({ b, act: orders.get(b.data.uid) ?? left.get(b) ?? { kind: 'attack' }, speed: 0 });
+    }
     for (const b of this.alive('enemy')) plan.push({ b, act: this.choose(b), speed: 0 });
     const early = (a: Action) => a.kind === 'defend' ? 999 : a.kind === 'skill' && SKILLS[a.skill].first ? 500 : 0;
     const quick = (b: Battler) => (b.traits.has('quick2') ? 300 : b.traits.has('quick') ? b.stats.agi * 0.5 + 20 : 0);
@@ -370,12 +373,12 @@ export class Battle {
     return same.length > 1 ? `${b.data.name}${'ABCD'[same.indexOf(b)]}` : b.data.name;
   }
 
-  private attackPower(b: Battler, sk?: Skill): number {
+  attackPower(b: Battler, sk?: Skill): number {
     let base = sk?.useDef ? b.stats.def : b.stats.atk;
     if (b.traits.has('kishin')) base += 0.35 * (sk?.useDef ? b.stats.atk : b.stats.def);
     return base * (b.atkUp > 0 ? 1.4 : 1) * (b.atkDown > 0 ? 0.7 : 1) * (b.traits.has('bushin') ? 1.7 : b.traits.has('powerUp2') ? 1.4 : b.traits.has('powerUp') ? 1.2 : 1);
   }
-  private has(b: Battler, st: StatusId): boolean {
+  has(b: Battler, st: StatusId): boolean {
     return st === 'poison' ? b.poison : b[st] > 0;
   }
   private ailing(b: Battler): boolean {
@@ -395,13 +398,13 @@ export class Battle {
     return { text: [`${this.label(b)}は こんらんしている！`, `${this.label(b)}は ${t === b ? '自分' : this.label(t)}に おそいかかった！`, ...this.describe(hit)], actor: b, fx: 'blow', hits: [hit] };
   }
   // How a status takes on it: 0 never, 0.5 hardly, 1 as usual.
-  private statusTake(t: Battler, st: StatusId): number {
+  statusTake(t: Battler, st: StatusId): number {
     const r = resistOf(speciesOf(t.data));
     if ((st === 'poison' && r.noPoison) || (st === 'sleep' && r.noSleep) || t.traits.has(`null_${st}`)) return 0;
     return (t.traits.has(`res_${st}`) ? 0.5 : 1) * (t.traits.has('allRes') ? 0.75 : 1);
   }
   // What the one hit takes of the damage: 先読み, 守りのオーラ, 属性の守り, 狂戦士.
-  private takeMult(t: Battler, magic: boolean, el?: Element): number {
+  takeMult(t: Battler, magic: boolean, el?: Element): number {
     let k = this.turn === 1 && t.traits.has('foresight') ? 0.5 : 1;
     const team = this.alive(t.side);
     k *= team.some((x) => x.traits.has('ikou')) ? 0.75 : team.some((x) => x.traits.has('guardAura')) ? 0.9 : 1;
@@ -413,7 +416,7 @@ export class Battle {
     return k;
   }
   // What the attacker adds: 狂戦士 (blows), 大物食い.
-  private dealMult(b: Battler, t: Battler, magic: boolean): number {
+  dealMult(b: Battler, t: Battler, magic: boolean): number {
     let k = !magic && b.traits.has('berserk') ? 1.3 : 1;
     if (b.traits.has('reckless')) k *= 1.35;
     if (b.traits.has('lifeBurn')) k *= 1.5;
@@ -441,7 +444,7 @@ export class Battle {
       }
     }
   }
-  private statusSkill(b: Battler): number {
+  statusSkill(b: Battler): number {
     return b.traits.has('statusUp') ? 1.5 : 1;
   }
   // Puts a status on and says so.
@@ -455,7 +458,7 @@ export class Battle {
     return `${n}の とくぎが ふうじられた！`;
   }
   // 逆境: a worn-down one hits harder.
-  private pressed(b: Battler): number {
+  pressed(b: Battler): number {
     return b.traits.has('adversity') && b.data.hp <= b.stats.hp / 3 ? 1.5 : 1;
   }
   cost(b: Battler, sk: Skill): number {
@@ -464,10 +467,10 @@ export class Battle {
     return b.traits.has('mpSave') ? Math.ceil(mp / 2) : mp;
   }
   // 魔力過剰: a skill that costs MP does more.
-  private overcast(b: Battler, sk?: Skill): number {
+  overcast(b: Battler, sk?: Skill): number {
     return sk && sk.mp > 0 && b.traits.has('overcast') ? 1.35 : 1;
   }
-  private defense(b: Battler, defending: Set<Battler>): number {
+  defense(b: Battler, defending: Set<Battler>): number {
     return b.stats.def * (b.defUp > 0 ? 1.5 : 1) * (b.defDown > 0 ? 0.65 : 1) * (defending.has(b) ? 2 : 1);
   }
 
@@ -495,7 +498,7 @@ export class Battle {
   }
 
   // A skill's element against this one: of several, the one that does the most.
-  private skillFactor(t: Battler, sk: Skill | undefined, by: Battler): { k: number; note?: string; el?: Element } {
+  skillFactor(t: Battler, sk: Skill | undefined, by: Battler): { k: number; note?: string; el?: Element } {
     let best: { k: number; note?: string; el?: Element } | undefined;
     for (const el of sk ? elementsOf(sk) : []) {
       const f = this.elementFactor(t, el, by);
