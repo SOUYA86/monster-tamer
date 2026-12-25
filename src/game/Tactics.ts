@@ -41,23 +41,24 @@ function expected(bt: Battle, a: Battler, t: Battler, sk: Skill | null): number 
 }
 const strikes = (sk: Skill): boolean => sk.kind === 'physical' || sk.kind === 'magic';
 
-// What one foe is likely to do to each of ours in a turn.
-function menace(bt: Battle, f: Battler, ours: Battler[]): number[] {
+// What one foe is likely to do to each of ours in a turn (`wide`: the part of it that strikes them all at once).
+function menace(bt: Battle, f: Battler, ours: Battler[]): { all: number[]; wide: number[] } {
   const n = ours.length;
   const plain = ours.map((a) => expected(bt, f, a, null) / n);
   let best: number[] | null = null;
   let top = 0;
+  let wide = false;
   if (f.seal <= 0) for (const id of skillsOf(f.data)) {
     const sk = SKILLS[id];
     if (!strikes(sk) || sk.selfDestruct || bt.cost(f, sk) > f.data.mp) continue;
     const d = ours.map((a) => Math.max(0, expected(bt, f, a, sk)) * (sk.hits ? sk.hits / n : sk.target === 'enemies' ? 1 : 1 / n));
     const sum = d.reduce((x, y) => x + y, 0);
-    if (sum > top) { top = sum; best = d; }
+    if (sum > top) { top = sum; best = d; wide = !sk.hits && sk.target === 'enemies'; }
   }
-  return plain.map((x, i) => (best ? x * 0.55 + best[i] * 0.45 : x) * moves(f));
+  return { all: plain.map((x, i) => (best ? x * 0.55 + best[i] * 0.45 : x) * moves(f)), wide: plain.map((_, i) => (best && wide ? best[i] * 0.45 * moves(f) : 0)) };
 }
 
-interface Option { act: Action; worth: number; mp: number; deal: Array<[Battler, number]>; done?: string; mend?: Array<[Battler, number]> }
+interface Option { act: Action; worth: number; mp: number; deal: Array<[Battler, number]>; done?: string; next?: Map<Battler, number>; mend?: Array<[Battler, number]> }
 
 export function planAllies(bt: Battle, who: Battler[]): Map<Battler, Action> {
   const plan = new Map<Battler, Action>();
@@ -71,7 +72,8 @@ export function planAllies(bt: Battle, who: Battler[]): Map<Battler, Action> {
   reset();
 
   // What is coming: from each foe, and at each of ours.
-  const harm = foes.map((f) => menace(bt, f, ours));
+  const threat = foes.map((f) => menace(bt, f, ours));
+  const harm = threat.map((t) => t.all);
   const now = (i: number) => (helpless(foes[i]) ? 0 : foes[i].confuse > 0 ? 0.6 : 1);
   const coming = new Map(ours.map((a, j) => [a, harm.reduce((s, h, i) => s + h[j] * now(i), 0)]));
   // (each foe's share of the danger: 1 is the average)
@@ -156,14 +158,20 @@ export function planAllies(bt: Battle, who: Battler[]): Map<Battler, Action> {
   const done = new Set<string>();
   const physical = (b: Battler) => { const s = skillsOf(b.data).map((id) => SKILLS[id]).filter(strikes); return s.some((k) => k.kind === 'magic' && !k.breath) && b.stats.wis > b.stats.atk ? 0.25 : 1; };
   const rest = Math.min(3, turns) - 1; // turns a change for the better would last
-  for (const a of order) {
+  // (one who may stand before the rest settles first: how the others heal goes by it)
+  const covers = (b: Battler) => Number(usable(b).some((sk) => sk.cover));
+  for (const a of [...order].sort((x, y) => covers(y) - covers(x))) {
     const style = STYLE[a.data.tactic];
     const list = blows(a);
     const add = (sk: Skill, worth: number, extra: Partial<Option> = {}, target?: Battler) => { if (worth > 0.05) list.push({ act: { kind: 'skill', skill: sk.id, target }, worth, mp: bt.cost(a, sk), deal: [], ...extra }); };
     const last = speed(a) < Math.max(...foes.map(speed));
     for (const sk of usable(a)) {
       const wide = sk.target === 'allies' || sk.target === 'enemies';
-      if (sk.kind === 'revive') {
+      if (sk.cover) {
+        if (ours.length < 2 || bt.covers.length || done.has('cover')) continue;
+        const { worth, next } = standBefore(a, sk.cover === 'all');
+        add(sk, worth * Math.min(1.5, style.heal), { done: 'cover', next });
+      } else if (sk.kind === 'revive') {
         const t = fallen.filter((x) => !done.has(`up${x.data.uid}`)).sort((x, y) => y.stats.atk + y.stats.wis - x.stats.atk - x.stats.wis)[0];
         if (t) add(sk, (1.5 + sk.power * 0.8) * Math.max(style.heal, 0.9), { done: `up${t.data.uid}` }, t);
       } else if (sk.kind === 'heal') {
@@ -230,10 +238,29 @@ export function planAllies(bt: Battle, who: Battler[]): Map<Battler, Action> {
     const o = thrifty(a, list, ease);
     for (const [f, x] of o.deal) left.set(f, left.get(f)! - x);
     for (const [t, x] of o.mend ?? []) hp.set(t, Math.min(t.stats.hp, hp.get(t)! + x));
+    if (o.next) for (const [t, x] of o.next) coming.set(t, x);
     if (o.done) for (const k of o.done.split(' ')) done.add(k);
     plan.set(a, o.act);
   }
   return plan;
+
+  // かばう: what the others are spared, against what it would take on itself (`next`: what is coming at each then).
+  function standBefore(a: Battler, all: boolean): { worth: number; next: Map<Battler, number> } {
+    const me = ours.indexOf(a);
+    const next = new Map<Battler, number>();
+    ours.forEach((t, j) => {
+      let c = 0;
+      threat.forEach((h, i) => {
+        const wide = h.wide[j];
+        const one = h.all[j] - wide;
+        c += now(i) * (j === me ? 0.8 * (one * ours.length + wide * (all ? 1 + 0.5 * (ours.length - 1) : 1)) : all ? 0 : wide);
+      });
+      next.set(t, c);
+    });
+    const fear = (t: Battler, c: number) => Math.max(0, Math.min(1, 1.25 - hp.get(t)! / Math.max(1, c * 1.3))) * (lives(t) ? 0.5 : 1);
+    const worth = ours.reduce((s, t) => s + 1.7 * (fear(t, coming.get(t)!) - fear(t, next.get(t)!)) + 0.45 * peril * ((coming.get(t)! - next.get(t)!) / t.stats.hp), 0);
+    return { worth, next };
+  }
 
   function relief(t: Battler): number {
     const worth = total / turns / ours.length; // (what one of ours brings about in a turn)

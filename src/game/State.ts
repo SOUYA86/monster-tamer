@@ -1,7 +1,7 @@
-import { type MonsterData, createMonster, expToNext, setNextUid } from './Monster';
+import { type MonsterData, createMonster, expToNext, knownOf, poolOf, setNextUid } from './Monster';
 import type { Auras } from './Outing';
 import { boutNow } from './Arena';
-import { AREAS, MAIN_AREAS, SPECIES_BY_ID } from './data';
+import { AREAS, MAIN_AREAS, SPECIES_BY_ID, lineOf, speciesSet } from './data';
 
 // Everything that is saved.
 export interface GameState {
@@ -30,6 +30,7 @@ export interface GameState {
   keyLv?: number; // the level the key's room it is in was made for
   // The colosseum: the farthest bout won, the most won in one run from the first, and experience not yet handed out.
   arena?: { far: number; run: number; exp: number; v?: number }; // (v: which scale of bouts the records are on)
+  cover?: 1; // the monsters from before かばう have been given it to learn
   deeds?: { bred: number; star: number; bought: number; lost: number }; // what the townspeople take note of
 }
 
@@ -81,6 +82,7 @@ export function newGame(starter: string): GameState {
     nextUid: first.uid + 1,
     items: { herb: 3, feather: 1 },
     open: [],
+    cover: 1,
     deeds: { bred: 0, star: 0, bought: 0, lost: 0 },
   };
 }
@@ -128,6 +130,9 @@ export function load(): GameState | null {
       st.place = 'town';
       delete st.loot;
     }
+    // (かばう came later: those of a kind that learns it have it still to learn, once)
+    if (!st.cover) for (const m of own) if (speciesSet(SPECIES_BY_ID[m.species]).includes('kabau') && ![...knownOf(m), ...poolOf(m)].some((id) => lineOf(id) === 'kabau')) m.pool!.push('kabau');
+    st.cover = 1;
     setNextUid(st.nextUid);
     return st;
   } catch {

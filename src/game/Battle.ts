@@ -78,6 +78,7 @@ export class Battle {
   scouted: MonsterData | null = null;
   lure = 1; // scouting goes this many times better (the strongest of the treats thrown)
   turn = 0;
+  covers: Array<{ by: Battler; all: boolean }> = []; // who takes what is meant for its friends this turn
   boon = { exp: 1, gold: 1, scout: 1 }; // (some lands give more)
 
   // (`spar`: a friendly bout with another tamer)
@@ -133,7 +134,7 @@ export class Battle {
       const heal = usable.find((sk) => sk.kind === 'heal');
       if (heal) return { kind: 'skill', skill: heal.id, target: weakest };
     }
-    const offense = usable.filter((sk) => sk.kind !== 'heal' && sk.kind !== 'revive' && sk.kind !== 'cure' && sk.kind !== 'field' && (!sk.selfDestruct || b.data.hp < b.stats.hp * 0.3) && ((sk.kind !== 'buff' && sk.kind !== 'debuff') || Math.random() < 0.25));
+    const offense = usable.filter((sk) => sk.kind !== 'heal' && sk.kind !== 'revive' && sk.kind !== 'cure' && sk.kind !== 'field' && (!sk.cover || friends.length > 1) && (!sk.selfDestruct || b.data.hp < b.stats.hp * 0.3) && ((sk.kind !== 'buff' && sk.kind !== 'debuff') || Math.random() < 0.25));
     const chance = tactic === 'attack' ? 0.55 : 0.4;
     if (offense.length && Math.random() < chance) {
       // Prefer a skill hitting all foes when there are several, and one the target is weak to.
@@ -179,6 +180,7 @@ export class Battle {
   // `orders` fixes what some allies do (by uid); the rest follow their tactic.
   runTurn(orders: Map<number, Action> = new Map(), opening?: Opening): TurnResult {
     this.turn++;
+    this.covers = [];
     const steps: Step[] = [];
     if (opening === 'run') {
       const myAgi = Math.max(...this.alive('ally').map((b) => b.stats.agi));
@@ -413,6 +415,7 @@ export class Battle {
     if (el && el !== 'none' && t.traits.has('elemGuard')) k *= 0.85;
     if (!magic && t.traits.has('berserk')) k *= 1.2;
     if (t.traits.has('reckless')) k *= 1.35;
+    if (this.covers.some((c) => c.by === t)) k *= 0.8;
     return k;
   }
   // What the attacker adds: 狂戦士 (blows), 大物食い.
@@ -612,18 +615,31 @@ export class Battle {
     return this.perform(b, { kind: 'skill', skill, target }, new Set());
   }
 
+  // かばう: who is struck instead of `t` (itself when no one steps in). `wide`: by something that hits them all.
+  private shield(b: Battler, t: Battler, wide = false): Battler {
+    if (t.side === b.side) return t;
+    return this.covers.find((c) => c.by.side === t.side && c.by !== t && (c.all || !wide) && c.by.data.hp > 0 && c.by.sleep <= 0 && c.by.paralyze <= 0 && !this.covers.some((x) => x.by === t))?.by ?? t;
+  }
+
   private perform(b: Battler, act: Action, defending: Set<Battler>): Step {
     const name = this.label(b);
     const foes = this.alive(b.side === 'ally' ? 'enemy' : 'ally');
     const friends = this.alive(b.side);
     const retarget = (t: Battler | undefined, pool: Battler[]) => (t && t.data.hp > 0 ? t : pool[Math.floor(Math.random() * pool.length)]);
+    const saved: string[] = [];
+    const shield = (t: Battler, wide = false): Battler => {
+      const by = this.shield(b, t, wide);
+      const said = `${this.label(by)}が ${wide ? 'みんな' : this.label(t)}を かばった！`;
+      if (by !== t && !saved.includes(said)) saved.push(said);
+      return by;
+    };
 
     this.struck = [];
     this.shownEl = undefined;
     if (act.kind === 'attack') {
-      const t = retarget(act.target, foes);
+      const t = shield(retarget(act.target, foes));
       const hit = this.blow(b, t, 1, defending);
-      const text = [`${name}の こうげき！`, ...this.describe(hit)];
+      const text = [`${name}の こうげき！`, ...saved, ...this.describe(hit)];
       const hits = [hit];
       this.aftermath(b, defending, text, hits);
       this.afterFalls(b, hits, text);
@@ -634,16 +650,16 @@ export class Battle {
     const sk: Skill = SKILLS[act.skill];
     if (b.seal > 0 || b.data.mp < this.cost(b, sk)) {
       if (b.seal > 0) {
-        const t = retarget(act.target && sk.target === 'enemy' ? act.target : undefined, foes);
+        const t = shield(retarget(act.target && sk.target === 'enemy' ? act.target : undefined, foes));
         const hit = this.blow(b, t, 1, defending);
-        const text = [`${name}は とくぎを ふうじられている！`, `${name}の こうげき！`, ...this.describe(hit)];
+        const text = [`${name}は とくぎを ふうじられている！`, `${name}の こうげき！`, ...saved, ...this.describe(hit)];
         const hits = [hit];
         this.aftermath(b, defending, text, hits);
         return { text, actor: b, fx: 'blow', hits };
       }
-      const t = retarget(undefined, foes);
+      const t = shield(retarget(undefined, foes));
       const hit = this.blow(b, t, 1, defending);
-      const text = [`${name}の こうげき！`, ...this.describe(hit)];
+      const text = [`${name}の こうげき！`, ...saved, ...this.describe(hit)];
       const hits = [hit];
       this.aftermath(b, defending, text, hits);
       return { text, actor: b, fx: 'blow', hits };
@@ -651,6 +667,10 @@ export class Battle {
     b.data.mp -= this.cost(b, sk);
     const text = [`${name}は ${sk.name}を つかった！`];
     const hits: Hit[] = [];
+    if (sk.cover) {
+      this.covers.push({ by: b, all: sk.cover === 'all' });
+      return { text: [...text, `${name}は みんなの 前に 立ちはだかった！`], actor: b, fx: 'defend', skill: sk.id };
+    }
     if (sk.kind === 'revive') {
       const side = b.side === 'ally' ? this.allies : this.enemies;
       const t = act.target && act.target.data.hp <= 0 ? act.target : side.find((f) => f.data.hp <= 0);
@@ -664,8 +684,9 @@ export class Battle {
       for (let i = 0; i < sk.hits; i++) {
         const pool = this.alive(b.side === 'ally' ? 'enemy' : 'ally');
         if (!pool.length) break;
-        hits.push(this.blow(b, pool[Math.floor(Math.random() * pool.length)], sk.power, defending, sk));
+        hits.push(this.blow(b, shield(pool[Math.floor(Math.random() * pool.length)]), sk.power, defending, sk));
       }
+      text.push(...saved);
       for (const h of hits) text.push(...this.describe(h));
       this.aftermath(b, defending, text, hits);
       this.afterFalls(b, hits, text);
@@ -686,12 +707,18 @@ export class Battle {
       sk.target === 'ally' ? [retarget(act.target, friends)] :
       sk.target === 'allies' ? friends : [b];
 
-    for (const t of targets) {
+    const wide = sk.target === 'enemies';
+    for (const meant of targets) {
+      // (of what hits them all, only the damage can be taken for a friend, and it is halved)
+      const t = wide && sk.kind !== 'physical' && sk.kind !== 'magic' ? meant : shield(meant, wide);
+      const part = wide && t !== meant ? 0.5 : 1;
+      if (t.side !== b.side && t.data.hp <= 0) continue;
       if (sk.kind === 'physical') {
-        hits.push(this.blow(b, t, sk.power, defending, sk));
+        hits.push(this.blow(b, t, sk.power * part, defending, sk));
       } else if (sk.kind === 'magic') {
         // A breath goes by the user's attack, and the spell traits do not touch it.
         let mult = sk.breath ? (1 + this.attackPower(b) / 60) * this.pressed(b) : (1 + b.stats.wis / 60) * (b.traits.has('madou') ? 1.8 : b.traits.has('magicUp2') ? 1.5 : b.traits.has('magicUp') ? 1.25 : 1) * this.pressed(b);
+        mult *= part;
         const ef = this.skillFactor(t, sk, b);
         if (sk.elements) this.shownEl = ef.el;
         if (ef.k < 0) { hits.push(this.absorbed(t, Math.round(sk.power * mult), ef.note!, -ef.k)); continue; }
@@ -762,6 +789,7 @@ export class Battle {
         }
       }
     }
+    text.push(...saved);
     // A blow that also adds a status, or lowers the one hit.
     if ((sk.kind === 'physical' && sk.inflict) || sk.lower) {
       for (const h of hits) {
