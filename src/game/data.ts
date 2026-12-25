@@ -49,6 +49,7 @@ export interface Skill {
   sure?: StatusId[]; // always puts these on (but for one immune)
   buffs?: Array<'atk' | 'def' | 'agi'>; // buff/debuff: all of these at once
   cures?: boolean; // heal: cures every status too
+  cover?: 'one' | 'all'; // buff: this turn it takes what is meant for its friends (all: what hits everyone too)
   secret?: true; // 秘伝: see SECRETS
   field?: 'call' | 'lure' | 'hush' | 'haste'; // field: what it does outside a battle (Outing.ts), for `power` steps
   signature?: string; // learned only by this kind of variant (its label)
@@ -61,6 +62,9 @@ export const SKILLS: Record<string, Skill> = {
   zawameki: { id: 'zawameki', name: 'ざわめき', mp: 5, target: 'self', kind: 'field', power: 80, field: 'lure', desc: '【探索】80歩の あいだ まものに 3倍 出会いやすくなる' },
   shinobi: { id: 'shinobi', name: 'しのびあし', mp: 6, target: 'self', kind: 'field', power: 80, field: 'hush', desc: '【探索】80歩の あいだ まものに 出会わなくなる' },
   oikaze: { id: 'oikaze', name: 'おいかぜ', mp: 6, target: 'self', kind: 'field', power: 120, field: 'haste', desc: '【探索】120歩の あいだ 歩く 速さが 1.6倍になる' },
+  // 身代わり: 盾役の 技
+  kabau: { id: 'kabau', name: 'かばう', mp: 3, target: 'self', kind: 'buff', power: 0, cover: 'one', first: true, desc: '先手を とって 身がまえ このターン 味方を ねらう 攻撃を かわりに うける。うける ダメージは 2割 へる' },
+  oodate: { id: 'oodate', name: '大盾のかまえ', mp: 6, target: 'self', kind: 'buff', power: 0, cover: 'all', first: true, desc: 'このターン 味方への 攻撃を すべて かわりに うける。全体攻撃も 味方の ぶんを 半分にして うけとめる。うける ダメージは 2割 へる' },
   bite: { id: 'bite', name: 'かみくだき', mp: 2, target: 'enemy', kind: 'physical', power: 1.4, desc: '強くかみつく' },
   rush: { id: 'rush', name: 'すてみの突進', mp: 4, target: 'enemy', kind: 'physical', power: 2.1, recoil: 0.2, desc: '大ダメージ。反動を受ける' },
   sweep: { id: 'sweep', name: 'なぎはらい', mp: 5, target: 'enemies', kind: 'physical', power: 0.75, desc: '敵全体を攻撃' },
@@ -250,6 +254,7 @@ export const SKILLS: Record<string, Skill> = {
 // --- 特技の進化 ----------------------------------------------------------------------------
 // A skill turns into its upper form once the monster that knows it reaches the level here.
 export const SKILL_EVOLVE: Record<string, [level: number, upper: string]> = {
+  kabau: [32, 'oodate'],
   tackle: [18, 'butikamashi'],
   bite: [22, 'honekudaki'],
   ember: [18, 'kaendan'],
@@ -1742,6 +1747,8 @@ const FIELD_TABLE: typeof LEARN_TABLE = [
   ['yobiyose', 1, 8, 'wis'], ['zawameki', 1, 8, 'wis'], ['shinobi', 1, 9, 'agi'], ['oikaze', 2, 12, 'agi'],
   ['noisy', 1, 7, 'hp'], ['stealth', 1, 8, 'agi'], ['strider', 2, 12, 'agi'], ['sandkeep', 2, 16, 'wis'],
 ];
+// 身代わり comes on top in the same way, to those built to take it (dealSets).
+const COVER_TABLE: typeof LEARN_TABLE = [['kabau', 2, 12, 'def']];
 const FIELD_LINES: Record<Family, string[]> = {
   slime: ['zawameki', 'shinobi', 'sandkeep'], beast: ['strider', 'noisy', 'yobiyose'], flyer: ['oikaze', 'strider', 'oikaze'],
   plant: ['zawameki', 'stealth', 'sandkeep'], bug: ['noisy', 'stealth', 'zawameki'], water: ['oikaze', 'sandkeep', 'shinobi'],
@@ -1758,7 +1765,7 @@ function needAt(stat: StatKey, lv: number, tier: number): number {
   return Math.floor(STAT_REF[stat] * (1 + GROWTH[stat] * (lv - 1)) * TIER_NEED[tier]);
 }
 export const LEARN: Record<string, LearnReq> = {};
-for (const [id, tier, lv, stat] of [...LEARN_TABLE, ...FIELD_TABLE]) LEARN[id] = { lv, stat, tier, need: needAt(stat, lv, tier) };
+for (const [id, tier, lv, stat] of [...LEARN_TABLE, ...FIELD_TABLE, ...COVER_TABLE]) LEARN[id] = { lv, stat, tier, need: needAt(stat, lv, tier) };
 // An upper form (reached by growing) asks for its growing level, and the same stat as the form below it.
 for (const [evo, lowerOf] of [[SKILL_EVOLVE, rootSkill], [TRAIT_EVOLVE, rootTrait]] as const) {
   for (const [lo, [lv, up]] of Object.entries(evo)) {
@@ -1967,6 +1974,14 @@ function dealSets(): void {
     const set = setCache.get(sp.id)!;
     if (h % 3 || set.length >= KIT_MAX) continue;
     set.push(FIELD_LINES[sp.family][Math.floor(h / 3) % 3]);
+    set.splice(1, set.length, ...set.slice(1).sort((a, b) => LEARN[a].lv - LEARN[b].lv));
+  }
+  // The sturdy ones stand before their friends: those whose defense is well above all else they fight with.
+  for (const sp of SPECIES) {
+    const set = setCache.get(sp.id)!;
+    const b = sp.base;
+    if (set.length >= KIT_MAX || b.def < 1.25 * Math.max(b.atk, b.agi, b.wis)) continue;
+    set.push('kabau');
     set.splice(1, set.length, ...set.slice(1).sort((a, b) => LEARN[a].lv - LEARN[b].lv));
   }
 }

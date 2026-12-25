@@ -73,7 +73,7 @@ function power(e: Entry): string {
     case 'heal': return s.power >= 9999 ? 'HPを ぜんぶ 回復' : `回復量 ${s.power}（賢さで ふえる）`;
     case 'status': return s.sure ? 'かならず きまる（無効の 相手は のぞく）' : `基本の成功率 ${Math.round(s.power * 100)}%（賢さの差で 変わる）`;
     case 'revive': return `HPの ${Math.round(s.power * 100)}%で 生きかえる`;
-    case 'buff': return s.buffs ? '攻撃・守り・素早さが 上がる（3ターン）' : s.buff === 'atk' ? '攻撃が上がる' : s.buff === 'mdef' ? 'うける 呪文が へる' : s.buff === 'agi' ? '素早さが上がる' : s.buff === 'regen' ? '5ターン HPが 1/10ずつ 回復' : '守りが上がる';
+    case 'buff': return s.cover ? `このターン 味方への ${s.cover === 'all' ? '攻撃を すべて' : 'ねらいうちを'} かわりに うける` : s.buffs ? '攻撃・守り・素早さが 上がる（3ターン）' : s.buff === 'atk' ? '攻撃が上がる' : s.buff === 'mdef' ? 'うける 呪文が へる' : s.buff === 'agi' ? '素早さが上がる' : s.buff === 'regen' ? '5ターン HPが 1/10ずつ 回復' : '守りが上がる';
   }
 }
 function traits(e: Entry): string[] {
