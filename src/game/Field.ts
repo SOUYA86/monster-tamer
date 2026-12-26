@@ -666,7 +666,8 @@ const groundCache = new WeakMap<FieldMap, { sig: string; canvas: HTMLCanvasEleme
 
 // The still ground of the whole view, from the map's kept picture.
 export function drawGround(ctx: CanvasRenderingContext2D, map: FieldMap, camX: number, camY: number, W: number, H: number): void {
-  const sig = map.tiles.map((r) => r.join('')).join('');
+  // (the one tile that changes once a map is made: the way home opening on the throne, openWayHome)
+  const sig = map.tiles[THRONE.y]?.[THRONE.x] ?? '';
   let c = groundCache.get(map);
   if (!c || c.sig !== sig) {
     c = { sig, canvas: paintGround(map) };
@@ -677,35 +678,68 @@ export function drawGround(ctx: CanvasRenderingContext2D, map: FieldMap, camX: n
   ctx.drawImage(c.canvas, Math.round(-camX), Math.round(-camY));
 }
 
+// Tall grass: a few kinds of tile in each moment of its sway, drawn once for a land and kept. (Blade by blade on every
+// frame it was nine tenths of the whole picture's work, and warmed a phone.)
+const GRASS_KINDS = 8;
+const GRASS_PHASES = 20;
+const GRASS_W = 72;
+const GRASS_H = 60;
+const GRASS_X = 12; // where the tile's corner lies in its picture
+const GRASS_Y = 8;
+const grassCache = new Map<string, HTMLCanvasElement>();
+function grassSheet(map: FieldMap): HTMLCanvasElement {
+  const terrain = map.area?.terrain;
+  const key = `${terrain}|${map.area?.ground ?? ''}`;
+  const kept = grassCache.get(key);
+  if (kept) return kept;
+  const cv = document.createElement('canvas');
+  cv.width = GRASS_W * GRASS_PHASES;
+  cv.height = GRASS_H * GRASS_KINDS;
+  const g = cv.getContext('2d')!;
+  const base = rgbOf(map.area?.ground ?? TOWN_GROUND);
+  const cave = terrain === 'rock' || terrain === 'ruins';
+  const root = cave ? '#3a2e26' : css(tone(base, -0.42));
+  const mid = cave ? '#5a4a3a' : css(tone(base, -0.18));
+  const tip = cave ? '#7a6a54' : terrain === 'snow' ? '#e8f0f8' : css(tone(base, 0.22));
+  for (let v = 0; v < GRASS_KINDS; v++) {
+    for (let p = 0; p < GRASS_PHASES; p++) {
+      const px = p * GRASS_W + GRASS_X;
+      const py = v * GRASS_H + GRASS_Y;
+      const wind = ((p + 0.5) / GRASS_PHASES) * Math.PI * 2;
+      for (let c = 0; c < 4; c++) {
+        const cx = px + 11 + (c % 2) * 24 + (hash2(v, 7, c + 50) - 0.5) * 8;
+        const cy = py + 22 + Math.floor(c / 2) * 22 + (hash2(v, 7, c + 60) - 0.5) * 6;
+        const sway = Math.sin(wind + c * 0.8) * 2.5;
+        for (let b = 0; b < 7; b++) {
+          const bx = cx + (b - 3) * 2.4;
+          const hgt = 15 + ((b * 7 + c * 3) % 5) * 1.8;
+          const lean = (b - 3) * 1.3 + sway;
+          g.fillStyle = b % 2 ? root : mid;
+          g.beginPath();
+          g.moveTo(bx - 1.8, cy);
+          g.lineTo(bx + lean, cy - hgt);
+          g.lineTo(bx + 1.8, cy);
+          g.fill();
+          g.fillStyle = tip;
+          g.fillRect(Math.round(bx + lean - 0.5), Math.round(cy - hgt), 1, 3);
+        }
+      }
+    }
+  }
+  if (grassCache.size > 3) grassCache.delete(grassCache.keys().next().value!);
+  grassCache.set(key, cv);
+  return cv;
+}
+
 // What moves on a tile: tall grass in the wind, ripples and glints on water, the stairs, the way home.
 export function drawTile(ctx: CanvasRenderingContext2D, map: FieldMap, tx: number, ty: number, px: number, py: number, time: number): void {
   const t = map.tiles[ty]?.[tx] ?? 'T';
   const terrain = map.area?.terrain;
   if (t === ',') {
-    const base = rgbOf(map.area?.ground ?? TOWN_GROUND);
-    const cave = terrain === 'rock' || terrain === 'ruins';
-    const root = cave ? '#3a2e26' : css(tone(base, -0.42));
-    const mid = cave ? '#5a4a3a' : css(tone(base, -0.18));
-    const tip = cave ? '#7a6a54' : terrain === 'snow' ? '#e8f0f8' : css(tone(base, 0.22));
     const wind = time / 520 + tx * 0.55 + ty * 0.35;
-    for (let c = 0; c < 4; c++) {
-      const cx = px + 11 + (c % 2) * 24 + (hash2(tx, ty, c + 50) - 0.5) * 8;
-      const cy = py + 22 + Math.floor(c / 2) * 22 + (hash2(tx, ty, c + 60) - 0.5) * 6;
-      const sway = Math.sin(wind + c * 0.8) * 2.5;
-      for (let b = 0; b < 7; b++) {
-        const bx = cx + (b - 3) * 2.4;
-        const hgt = 15 + ((b * 7 + c * 3) % 5) * 1.8;
-        const lean = (b - 3) * 1.3 + sway;
-        ctx.fillStyle = b % 2 ? root : mid;
-        ctx.beginPath();
-        ctx.moveTo(bx - 1.8, cy);
-        ctx.lineTo(bx + lean, cy - hgt);
-        ctx.lineTo(bx + 1.8, cy);
-        ctx.fill();
-        ctx.fillStyle = tip;
-        ctx.fillRect(Math.round(bx + lean - 0.5), Math.round(cy - hgt), 1, 3);
-      }
-    }
+    const phase = Math.floor(((((wind / (Math.PI * 2)) % 1) + 1) % 1) * GRASS_PHASES) % GRASS_PHASES;
+    const v = Math.floor(hash2(tx, ty, 50) * GRASS_KINDS) % GRASS_KINDS;
+    ctx.drawImage(grassSheet(map), phase * GRASS_W, v * GRASS_H, GRASS_W, GRASS_H, px - GRASS_X, py - GRASS_Y, GRASS_W, GRASS_H);
   } else if (t === '~') {
     const lite = terrain === 'marsh' ? 'rgba(170,210,190,0.55)' : 'rgba(210,236,255,0.7)';
     for (let i = 0; i < 2; i++) {

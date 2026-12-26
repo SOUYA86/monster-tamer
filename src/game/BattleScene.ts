@@ -165,6 +165,16 @@ export class BattleScene {
     return b.side === 'enemy' ? this.enemyPos(b, W) : this.allyPos(b, W, H);
   }
 
+  // Whether anything but the idle breathing is on the move (main.ts draws less often when not).
+  lively(time: number): boolean {
+    if (this.heart || this.particles.length || this.floaters.length || this.effects.length || this.koAt.size || this.riseAt.size) return true;
+    if (time - this.startTime < 1900 || time - this.shakeAt < 400 || time - this.flashAt < 240 || time - this.cheerAt < 950) return true;
+    for (const [m, ms] of [[this.attackAt, 460], [this.hurtAt, 430], [this.defendAt, 710], [this.refuseAt, 710], [this.joyAt, 1310], [this.reviveAt, 710]] as const) {
+      for (const at of m.values()) if (time - at < ms) return true;
+    }
+    return false;
+  }
+
   // --- drawing ------------------------------------------------------------------------------
 
   draw(ctx: CanvasRenderingContext2D, time: number): void {
@@ -448,9 +458,8 @@ export class BattleScene {
     const filters: string[] = [];
     if (white) filters.push('brightness(0) invert(1)');
     else if (dark > 0) filters.push(`brightness(${(1 - dark).toFixed(2)})`);
-    else if (b.poison && b.data.hp > 0) filters.push('sepia(0.5) hue-rotate(50deg) saturate(1.6)');
     if (filters.length) ctx.filter = filters.join(' ');
-    ctx.drawImage(spr, -w / 2, -h, w, h);
+    ctx.drawImage(!filters.length && b.poison && b.data.hp > 0 ? sickly(spr) : spr, -w / 2, -h, w, h);
     ctx.restore();
     if (this.highlight === b) {
       ctx.fillStyle = '#fff';
@@ -702,7 +711,7 @@ export class BattleScene {
     return { x: p.x, y: p.y - 30 * p.scale };
   }
 
-  private boxes = new Map<Battler, { el: HTMLDivElement; info: HTMLDivElement; port: HTMLCanvasElement }>();
+  private boxes = new Map<Battler, { el: HTMLDivElement; info: HTMLDivElement; port: HTMLCanvasElement; spr?: HTMLCanvasElement | null; falling?: number; white?: boolean }>();
 
   // An ally's portrait in its status box: its idle motion, its attack, a shake when struck.
   private drawPortrait(b: Battler, time: number): void {
@@ -716,24 +725,14 @@ export class BattleScene {
     const falling = ko !== undefined && time >= ko ? Math.min(1, (time - ko) / 500) : dead ? 1 : 0;
     const motion = dead && falling >= 1 ? { kind: 'still' as const } : atkP >= 0 && atkP < 1 ? { kind: 'attack' as const, progress: atkP } : { kind: 'idle' as const, time: time * (b.sleep > 0 ? 0.3 : 1), phase: b.index * 0.31 };
     const spr = getSprite(sp.model, sp.color, { dx: 0, dy: 1 }, motion, sp.tints, sp.variant);
-    const c = box.port.getContext('2d')!;
-    c.clearRect(0, 0, box.port.width, box.port.height);
-    if (!spr) return;
-    c.save();
-    c.imageSmoothingEnabled = false;
-    // Down: it topples over and goes grey.
-    if (falling > 0) {
-      c.translate(box.port.width / 2, box.port.height - 4);
-      c.rotate(falling * 1.2);
-      c.translate(-box.port.width / 2, -(box.port.height - 4));
-      c.globalAlpha = 1 - falling * 0.55;
-      c.filter = `grayscale(${falling})`;
-    }
+    // (painted again only when it has changed)
     const hurt = this.hurtAt.get(b);
     const hk = hurt !== undefined ? (time - hurt) / 400 : 1;
-    if (hk >= 0 && hk < 0.22 && falling === 0) c.filter = 'brightness(0) invert(1)';
-    c.drawImage(spr, 0, box.port.height - spr.height);
-    c.restore();
+    const white = hk >= 0 && hk < 0.22 && falling === 0;
+    if (box.spr !== spr || box.falling !== falling || box.white !== white) {
+      Object.assign(box, { spr, falling, white });
+      paintPort(box.port, spr, falling, white);
+    }
     // The box: jumps when it attacks, shakes when struck, hops for joy after a win.
     let tx = 0;
     let ty = 0;
@@ -1302,6 +1301,41 @@ function stands(W: number, H: number): HTMLCanvasElement {
 }
 
 const RISE_TIME = 1300;
+
+// A poisoned one's colors: each picture tinted once and kept (a filter on every frame is dear on a phone).
+const sickCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+function sickly(spr: HTMLCanvasElement): HTMLCanvasElement {
+  let c = sickCache.get(spr);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = spr.width;
+    c.height = spr.height;
+    const g = c.getContext('2d')!;
+    g.filter = 'sepia(0.5) hue-rotate(50deg) saturate(1.6)';
+    g.drawImage(spr, 0, 0);
+    sickCache.set(spr, c);
+  }
+  return c;
+}
+
+// A portrait: down (`falling` to 1) it topples over and goes grey; `white`: struck just now.
+function paintPort(port: HTMLCanvasElement, spr: HTMLCanvasElement | null, falling: number, white: boolean): void {
+  const c = port.getContext('2d')!;
+  c.clearRect(0, 0, port.width, port.height);
+  if (!spr) return;
+  c.save();
+  c.imageSmoothingEnabled = false;
+  if (falling > 0) {
+    c.translate(port.width / 2, port.height - 4);
+    c.rotate(falling * 1.2);
+    c.translate(-port.width / 2, -(port.height - 4));
+    c.globalAlpha = 1 - falling * 0.55;
+    c.filter = `grayscale(${falling})`;
+  }
+  if (white) c.filter = 'brightness(0) invert(1)';
+  c.drawImage(spr, 0, port.height - spr.height);
+  c.restore();
+}
 
 // How much of what a fighter gets each monster at the ranch does.
 const RANCH_SHARE = 0.5;

@@ -24,7 +24,7 @@ import { getSprite, tickWarm, warm, warmLeft } from './engine/Sprite';
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 canvas.width = VIEW_W * TILE;
 canvas.height = VIEW_H * TILE;
-const ctx = canvas.getContext('2d')!;
+const ctx = canvas.getContext('2d', { alpha: false })!;
 ctx.imageSmoothingEnabled = false;
 
 // Sideways on a phone the picture fills the whole screen: the canvas keeps its height and grows as wide as the phone's
@@ -89,6 +89,7 @@ window.addEventListener('keydown', (e) => {
   const k = KEYMAP[e.key];
   if (!k) return;
   e.preventDefault();
+  wakeFrame();
   if (['up', 'down', 'left', 'right'].includes(k)) { held.add(k); if (!uiBusy() && !busy) tapped = k; }
   if (!e.repeat || ['up', 'down', 'left', 'right'].includes(k)) press(k);
 });
@@ -112,6 +113,7 @@ function setPadDir(k: PadKey | null): void {
   if (!k) return;
   held.add(k);
   if (!uiBusy() && !busy) tapped = k;
+  wakeFrame();
   press(k);
 }
 function dirAt(e: PointerEvent): PadKey | null {
@@ -1786,8 +1788,53 @@ function drawTitle(time: number): void {
   ctx.fillText('― モンスター育成RPG 試作 ―', W / 2, 170);
 }
 
+// How often the picture is drawn: up to 60 times a second while something moves (a 120 Hz phone's every other refresh),
+// 20 while everything stands and only breathes, 15 under a window that waits for the player. Between those slower
+// pictures a timer waits, not the screen's own beat, so that a phone can rest, and stay cool; a key wakes it at once.
+const GAP_BUSY = 1000 / 60;
+const GAP_REST = 50;
+const GAP_WINDOW = 66;
+function frameGap(time: number): number {
+  if (fade > 0 || time - flashAt < 900) return GAP_BUSY;
+  if (scene === 'battle' && battle) return battle.lively(time) ? GAP_BUSY : uiBusy() ? GAP_REST : GAP_BUSY * 2;
+  if (scene === 'field' && map) {
+    if (player.t < 1) return GAP_BUSY;
+    if (uiBusy()) return GAP_WINDOW;
+    return held.size || tapped ? GAP_BUSY : GAP_REST;
+  }
+  return GAP_WINDOW;
+}
+let resting = 0; // the timer waiting for the next slow picture
+function nextFrame(): void {
+  // (while there are pictures of monsters still to make, a little is made at a time, often enough)
+  const gap = warmLeft() ? Math.min(GAP_BUSY * 2, frameGap(last)) : frameGap(last);
+  if (gap <= GAP_BUSY * 2) requestAnimationFrame(frame);
+  else {
+    resting = window.setTimeout(() => {
+      resting = 0;
+      requestAnimationFrame(frame);
+    }, gap - 12);
+  }
+}
+function wakeFrame(): void {
+  if (!resting) return;
+  clearTimeout(resting);
+  resting = 0;
+  requestAnimationFrame(frame);
+}
+
+const uiRoot = document.getElementById('ui')!;
+let blinkOff = false;
 let last = performance.now();
 function frame(time: number): void {
+  // (a few ms short of the gap still draws, so that a 60 Hz refresh a little early is not skipped)
+  const gap = Math.min(GAP_BUSY * 2, frameGap(last));
+  if (time - last < gap - 4 && time >= last) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  const off = time % 800 > 500;
+  if (off !== blinkOff) uiRoot.classList.toggle('blink', (blinkOff = off));
   const dt = Math.min(50, time - last);
   last = time;
   if (scene === 'field' && map) {
@@ -1810,7 +1857,7 @@ function frame(time: number): void {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
   tickWarm(4);
-  requestAnimationFrame(frame);
+  nextFrame();
 }
 
 // Behind the loading screen (index.html): draw the title's monsters, so the title moves smoothly from its first frame.

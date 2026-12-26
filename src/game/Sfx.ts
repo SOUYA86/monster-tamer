@@ -102,6 +102,13 @@ export function setMuted(m: boolean): void {
   if (m) void ctx.suspend();
   else void ctx.resume();
 }
+
+// Out of sight (another app in front, the phone's screen off) the sound rests too, and comes back with the game.
+document.addEventListener('visibilitychange', () => {
+  const live = (sound as unknown as { ctx: AudioContext | null }).ctx;
+  if (document.hidden) void live?.suspend();
+  else if (!muted) void live?.resume();
+});
 export function isMuted(): boolean {
   return muted;
 }
@@ -129,16 +136,11 @@ export function prepareCries(models: string[]): void {
 
 // --- small cues of our own ----------------------------------------------------------------------------
 
-let ctx: AudioContext | null = null;
+// (made in the synth's own context: a second one would keep running, and cost, for the whole game)
 function ac(): AudioContext | null {
   if (muted) return null;
-  if (!ctx) {
-    try {
-      ctx = new AudioContext();
-    } catch {
-      return null;
-    }
-  }
+  const ctx = (sound as unknown as { ctx: AudioContext | null }).ctx;
+  if (!ctx) return null;
   if (ctx.state === 'suspended') void ctx.resume();
   return ctx;
 }
