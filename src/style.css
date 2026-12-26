@@ -46,7 +46,7 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
 .menu.book { min-width: 60%; max-width: 76%; }
 .menu.wide:not(.side) { min-width: 36%; }
 .menu.setout { left: 6%; top: 30%; max-height: 66%; }
-.menu.fieldmenu { left: auto; right: 2%; top: 3%; min-width: 0; }
+.menu.fieldmenu { left: auto; right: 2%; top: 3%; min-width: 0; max-height: 94%; }
 
 /* (three boxes across the top, sharing the width: on a small screen they and their letters shrink rather than run off) */
 .battle-status { left: 0; right: 0; margin-inline: auto; top: 2%; display: flex; gap: 0.4em; padding: 0.3em 0.5em; width: fit-content; max-width: 97%; font-size: min(19px, max(8.5px, 2.6cqw)); }
