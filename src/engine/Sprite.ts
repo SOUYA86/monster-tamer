@@ -1,4 +1,4 @@
-import { HEADROOM, type Pose, type Voxels, cellsExtent, composePose, inWideGrid, renderCells } from './Voxel';
+import { HEADROOM, type Pose, type Turn, type Voxels, bendBody, turnHead, twistNeck, cellsExtent, composePose, inWideGrid, renderCells } from './Voxel';
 import { MODELS } from './Models';
 import type { Facing } from './Color';
 
@@ -53,28 +53,82 @@ export function bulk(name: string): number {
   return v;
 }
 
+// The faces of the big ones whose eyes are only a dot or two, or whose head is small: how much bigger the head is drawn,
+// and larger eyes with pupils that look at you (the right one's inner edge and lower edge, its size, its color).
+const FACES: Record<string, { size?: number; eyes?: [x: number, z: number, size: number, color: string] }> = {
+  hippo: { eyes: [1.3, 9.6, 1.2, 'w'] },
+  elephant: { eyes: [1.7, 11.2, 1, 'w'] },
+  mammoth: { eyes: [2, 12.6, 1, 'w'] },
+  peapod: { eyes: [0.5, 6.6, 1.2, 'w'] },
+  trex: { eyes: [0.9, 17.4, 1.5, 'y'] },
+  stego: { size: 1.7, eyes: [0.2, 3.7, 1, 'w'] },
+  spino: { size: 1.5, eyes: [0.2, 10.6, 1, 'y'] },
+  crystaldragon: { size: 1.3, eyes: [0.4, 11.6, 1.1, 'w'] },
+  icedragon: { size: 1.15 },
+  ankylo: { size: 1.2, eyes: [0.6, 5.2, 1.2, 'w'] },
+  rhino: { size: 1.15, eyes: [1.5, 7.2, 1, 'k'] },
+  mosasaur: { eyes: [0.8, 5.6, 1.4, 'y'] },
+  termitequeen: { size: 1.3, eyes: [0.5, 5.6, 1.1, 'w'] },
+  plesio: { eyes: [0.3, 18.8, 1, 'w'] },
+  stardragon: { eyes: [0.4, 14.2, 1.1, 'y'] },
+  dragonturtle: { size: 1.2 },
+  bonedragon: { size: 1.1 },
+  griffin: { size: 1.15 },
+};
+function drawFace(name: string, m: Voxels): void {
+  const eyes = FACES[name]?.eyes;
+  if (!eyes) return;
+  const [x, z, size, color] = eyes;
+  m.sym(() => {
+    m.paintFront(x, z, color, size, size);
+    m.paintFront(x, z, 'k', 0.5, size > 1.2 ? 1 : 0.5);
+  });
+}
+
+// A big one stands sideways (or half turned) and looks at you all the same: its head turned on its joint, or, where the
+// head is of one piece with the neck or the body, the neck twisted or the body bent. (In cubes: 2 to a unit.)
+function lookAtYou(name: string, m: Voxels, facing: Facing, broad: number): Turn | null {
+  if (!broad || facing.dx !== 1) return null;
+  const side = facing.dy === 0;
+  const angle = side ? 1.45 : 0.75;
+  switch (name) {
+    case 'giraffe': return twistNeck(/^neck$/, 0, -7, 28, 35, angle);
+    case 'plesio': return twistNeck(/^neck$/, 0, -6, 20, 32, angle);
+    case 'whale': return bendBody(/./, 4, 14, 1.45);
+    case 'sunfish': return bendBody(/./, 0, 8, 1.2);
+    case 'coelacanth': return bendBody(/./, 2, 9, 1.3);
+    case 'mosasaur': return bendBody(/^body$/, -6, 8, 0.9);
+    case 'peapod': return bendBody(/./, 0, 10, 1.2);
+    case 'stardragon': return bendBody(/^body$/, -8, 6, 1.4);
+    default: {
+      const head = m.parts.find((p) => p.name === 'head');
+      return head ? turnHead(/^(head|jaw|trunk|ear\..|sun)$/, head.pivot, angle, side ? 3 : 1, side ? 3 : 1, Math.pow(broad, 0.5), FACES[name]?.size) : null;
+    }
+  }
+}
+
 // The painted part of a model's picture, at rest, from the given side: its width and height, and how far its middle
-// lies to the right of the picture's.
-const extentCache = new Map<string, { w: number; h: number; off: number }>();
-export function extent(name: string, facing: Facing): { w: number; h: number; off: number } {
+// lies to the right of the picture's, and how far it reaches below the ground's middle (what is nearer is lower).
+const extentCache = new Map<string, { w: number; h: number; off: number; low: number }>();
+export function extent(name: string, facing: Facing): { w: number; h: number; off: number; low: number } {
   const key = `${name}|${facing.dx},${facing.dy}`;
   let v = extentCache.get(key);
   if (!v) {
-    v = { w: 1, h: 1, off: 0 };
+    v = { w: 1, h: 1, off: 0, low: 0 };
     const model = MODELS[name];
     if (model) {
       v = inWideGrid(() => {
-        const m = model.wide.ready();
+        const m = model.wide((w) => drawFace(name, w)).ready();
         // (as far as it reaches while it breathes and flaps)
         const at = [0, 4, 8].map((k) => {
-          const pk = `${name}|idle${k}|wide`;
+          const pk = `${name}|idle${k}|1.00${facing.dx},${facing.dy}`;
           let posed = poseCache.get(pk);
-          if (!posed) poseCache.set(pk, (posed = composePose(m, m.idle(k / IDLE_FRAMES))));
+          if (!posed) poseCache.set(pk, (posed = composePose(m, m.idle(k / IDLE_FRAMES), lookAtYou(name, m, facing, 1))));
           return cellsExtent(posed, facing);
         });
         const x0 = Math.min(...at.map((e) => e.x0));
         const x1 = Math.max(...at.map((e) => e.x1));
-        return { w: x1 - x0 + 2, h: Math.max(...at.map((e) => e.top)) - Math.min(...at.map((e) => e.bottom)) + 2, off: (x0 + x1) / 2 };
+        return { w: x1 - x0 + 2, h: Math.max(...at.map((e) => e.top)) - Math.min(...at.map((e) => e.bottom)) + 2, off: (x0 + x1) / 2, low: -Math.min(...at.map((e) => e.bottom)) };
       });
     }
     extentCache.set(key, v);
@@ -178,11 +232,11 @@ export function getSprite(name: string, color: string, facing: Facing, motion: M
     m.ready();
     let cells = m.rest;
     if (frameKey !== 'rest') {
-      const pk = `${name}|${frameKey}${big ? '|wide' : ''}`;
+      const pk = `${name}|${frameKey}${big ? `|${broad.toFixed(2)}${facing.dx},${facing.dy}` : ''}`;
       let posed = poseCache.get(pk);
       if (!posed) {
         const pose = motion.kind === 'idle' ? m.idle(frame / IDLE_FRAMES) : motion.kind === 'walk' ? walkPose(m, frame / WALK_FRAMES) : m.attack(frame / (ATTACK_FRAMES - 1));
-        posed = composePose(m, pose);
+        posed = composePose(m, pose, big ? lookAtYou(name, m, facing, broad) : null);
         poseCache.set(pk, posed);
         if (poseCache.size > 300) poseCache.delete(poseCache.keys().next().value!);
       }
@@ -191,7 +245,7 @@ export function getSprite(name: string, color: string, facing: Facing, motion: M
     const pic = renderCells(cells, color, facing, tints, HEADROOM, 0, true, broad || 1);
     return fx ? markVariant(pic, fx, frame) : pic;
   };
-  canvas = broad ? inWideGrid(() => paint(model.wide, true)) : paint(model, false);
+  canvas = broad ? inWideGrid(() => paint(model.wide((w) => drawFace(name, w)), true)) : paint(model, false);
   spriteCache.set(key, canvas);
   if (spriteCache.size > 3000) spriteCache.delete(spriteCache.keys().next().value!);
   return canvas;

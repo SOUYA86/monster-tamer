@@ -113,9 +113,9 @@ export class Voxels {
   }
   private readonly source: ((m: Voxels) => void) | null;
   private twin: Voxels | null = null;
-  // The same model for the wider grid (only to be used inside inWideGrid).
-  get wide(): Voxels {
-    return (this.twin ??= new Voxels(this.source));
+  // The same model for the wider grid (only to be used inside inWideGrid), with what `more` adds to it the first time.
+  wide(more: (m: Voxels) => void): Voxels {
+    return (this.twin ??= new Voxels((m) => { this.source?.(m); more(m); }));
   }
 
   ready(): this {
@@ -539,17 +539,82 @@ function inverse(x: Xform, p: Vec3): Vec3 {
   return [x.c[0] + u[0] / x.s[0], x.c[1] + u[1] / x.s[1], x.c[2] + u[2] / x.s[2]];
 }
 
+// Turning part of a figure to its right side (toward the viewer, when it is seen heading to the right): the parts it
+// moves, and where a point of the turned figure was before.
+export interface Turn {
+  parts: RegExp;
+  back: (p: Vec3) => Vec3;
+  // The box that what lay in the given one is in when turned.
+  reach: (lo: Vec3, hi: Vec3) => [Vec3, Vec3];
+}
+
+// A head on its joint, turned by `angle` and raised a little, set `out` cubes forward and `up` cubes higher so that it
+// does not hide the chest; `thin` undoes the broadening of the picture for the face, and `size` makes it bigger.
+export function turnHead(parts: RegExp, pivot: Vec3, angle: number, out: number, up: number, thin: number, size = 1): Turn {
+  const x: Xform = { c: pivot, t: [0, 0, 0], s: [size, size, size], r: rotation(-0.22, 0, -angle) };
+  const reach: Turn['reach'] = (lo, hi) => {
+    const a: Vec3 = [Infinity, Infinity, Infinity];
+    const b: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (const px of [lo[0], hi[0]]) for (const py of [lo[1], hi[1]]) for (const pz of [lo[2], hi[2]]) {
+      const q = forward(x, [px, py, pz]);
+      const at = [q[0], pivot[1] + (q[1] - pivot[1]) / thin - out, q[2] + up];
+      for (let i = 0; i < 3; i++) { a[i] = Math.min(a[i], at[i]); b[i] = Math.max(b[i], at[i]); }
+    }
+    return [a, b];
+  };
+  return { parts, reach, back: (p) => inverse(x, [p[0], pivot[1] + (p[1] + out - pivot[1]) * thin, p[2] - up]) };
+}
+
+// A neck twisted about the upright line through (cx, cy), from nothing at the height z0 to all of `angle` at z1.
+export function twistNeck(parts: RegExp, cx: number, cy: number, z0: number, z1: number, angle: number): Turn {
+  return {
+    parts,
+    reach: (lo, hi) => {
+      const r = Math.max(...[lo[0], hi[0]].flatMap((x) => [lo[1], hi[1]].map((y) => Math.hypot(x - cx, y - cy))));
+      return [[cx - r, cy - r, lo[2]], [cx + r, cy + r, hi[2]]];
+    },
+    back: (p) => {
+      const a = angle * Math.max(0, Math.min(1, (p[2] - z0) / (z1 - z0)));
+      const c = Math.cos(a), s = Math.sin(a);
+      const x = p[0] - cx, y = p[1] - cy;
+      return [cx + c * x - s * y, cy + s * x + c * y, p[2]];
+    },
+  };
+}
+
+// A body bent along its length: from y0 it curves over `len` cubes to `angle`, and is straight again from there on.
+export function bendBody(parts: RegExp, y0: number, len: number, angle: number): Turn {
+  const R = len / angle;
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return {
+    parts,
+    // (behind y0 nothing moves; before it, the front comes round to the side and never further forward than it was, but
+    // for the width of its outer side)
+    reach: (lo, hi) => lo[1] >= y0 ? [lo, hi] : [[lo[0] - (y0 - lo[1]), lo[1] - Math.max(0, hi[0]), lo[2]], hi],
+    back: (p) => {
+      if (p[1] >= y0) return p;
+      const x = p[0] + R;
+      const f = y0 - p[1]; // (how far forward)
+      const at = Math.atan2(f, x);
+      if (at <= angle) return [Math.hypot(x, f) - R, y0 - at * R, p[2]];
+      return [c * x + s * f - R, y0 - len - (c * f - s * x), p[2]];
+    },
+  };
+}
+
 // Merges a model's parts, each moved by its entry in `pose` (and everything by
 // the '*' entry), into one grid. Later parts overwrite earlier ones where they
 // overlap.
-export function composePose(model: Voxels, pose: Pose): Uint8Array {
+// With `turn`, some of the parts are turned aside after that (a head toward the viewer): see Turn.
+export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null): Uint8Array {
   const global = xform(pose['*'], [0, 0, 0]);
-  if (!global && model.parts.every((p) => !xform(pose[p.name], p.pivot))) return model.rest;
+  if (!turn && !global && model.parts.every((p) => !xform(pose[p.name], p.pivot))) return model.rest;
 
   const out = new Uint8Array(CELLS);
   for (const part of model.parts) {
     const local = xform(pose[part.name], part.pivot);
-    if (!local && !global) {
+    const turned = turn && turn.parts.test(part.name) ? turn : null;
+    if (!local && !global && !turned) {
       for (let n = 0; n < CELLS; n++) if (part.cells[n]) out[n] = part.cells[n];
       continue;
     }
@@ -569,6 +634,9 @@ export function composePose(model: Voxels, pose: Pose): Uint8Array {
         }
       }
     }
+    if (turned) {
+      [lo, hi] = turned.reach(lo, hi);
+    }
     const i0 = Math.max(0, Math.floor(lo[0] + HALF_X) - 1);
     const i1 = Math.min(NX - 1, Math.ceil(hi[0] + HALF_X) + 1);
     const j0 = Math.max(0, Math.floor(lo[1] + HALF_Y) - 1);
@@ -580,6 +648,7 @@ export function composePose(model: Voxels, pose: Pose): Uint8Array {
         for (let i = i0; i <= i1; i++) {
           let p: Vec3 = [i + 0.5 - HALF_X, j + 0.5 - HALF_Y, k + 0.5];
           if (global) p = inverse(global, p);
+          if (turned) p = turned.back(p);
           if (local) p = inverse(local, p);
           const si = Math.floor(p[0] + HALF_X);
           const sj = Math.floor(p[1] + HALF_Y);

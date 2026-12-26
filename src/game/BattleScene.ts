@@ -198,7 +198,9 @@ export class BattleScene {
     const z = sizeOf(sp);
     const lead = this.battle.boss && b.index === 0;
     const scale = z > 1 ? this.build(b).scale : (lead ? 3.2 : 2.2) * sizeFix(sp);
-    return { x: this.enemyX(b, W), y: [0, 330, 350, 366][z], scale };
+    // (a face that comes far to the front must not slip under the window below)
+    const low = z > 1 ? Math.max(0, extent(sp.model, this.stance(b)).low * scale - 14) : 0;
+    return { x: this.enemyX(b, W), y: [0, 330, 350, 366][z] - low, scale };
   }
 
   private allyPos(b: Battler, W: number, H: number): { x: number; y: number; scale: number } {
