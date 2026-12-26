@@ -12,6 +12,10 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
 #ui > * { pointer-events: auto; }
 #mute { position: absolute; right: 6px; bottom: -0px; transform: translateY(100%); font: inherit; font-size: 12px; background: #333; color: #ccc; border: 1px solid #666; border-radius: 4px; padding: 2px 8px; margin-top: 4px; }
 #full { display: none; }
+/* (the floor's map on or off, in a dungeon only: left of the sound's button, with room round it for a thumb) */
+#map:not([hidden]) { position: absolute; right: 68px; bottom: 0; transform: translateY(100%); font: inherit; font-size: 12px; background: #333; color: #bbb; border: 1px solid #666; border-radius: 4px; padding: 2px 8px; touch-action: manipulation; }
+#map::after { content: ''; position: absolute; inset: -8px -4px; }
+#map.on { background: #2c4a86; color: #fff; border-color: #8ab0f0; }
 #help { color: #889; font-size: 13px; margin: 14px 0 0; }
 
 .win { position: absolute; background: var(--win-bg); border: 3px solid var(--win-border); border-radius: 8px; box-shadow: 0 0 0 2px #000, 0 4px 12px rgba(0,0,0,0.5); padding: 0.5em 0.8em; line-height: 1.5; }
@@ -195,5 +199,8 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
   .ab small { font-size: 10px; }
   .ab .more { display: none; }
   #mute, #full { position: absolute; top: 6px; right: calc(8px + var(--in-r)); bottom: auto; transform: none; margin: 0; min-width: 52px; padding: 4px 6px; opacity: 0.8; }
+  #map:not([hidden]) { top: 66px; right: calc(8px + var(--in-r)); bottom: auto; transform: none; min-width: 52px; padding: 4px 6px; opacity: 0.8; }
+  #map::after { inset: -2px -8px -10px; }
+  #full[hidden] ~ #map { top: 36px; }
   #full:not([hidden]) { display: block; top: 36px; font: inherit; font-size: 12px; background: #333; color: #ccc; border: 1px solid #666; border-radius: 4px; }
 }

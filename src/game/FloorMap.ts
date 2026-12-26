@@ -77,10 +77,10 @@ function paint(s: Sheet, W: number, H: number): void {
     g.fillStyle = color;
     g.fill();
   };
-  fill('rgba(30, 90, 230, 0.22)', (x, y, px, py) => { if (map.tiles[y][x] === '~') g.rect(px, py, cell, cell); });
-  fill('rgba(30, 90, 170, 0.15)', (x, y, px, py) => { if (open(x, y)) g.rect(px, py, cell, cell); });
+  fill('rgba(30, 90, 230, 0.38)', (x, y, px, py) => { if (map.tiles[y][x] === '~') g.rect(px, py, cell, cell); });
+  fill('rgba(30, 90, 170, 0.27)', (x, y, px, py) => { if (open(x, y)) g.rect(px, py, cell, cell); });
   // (the edge light on dark, to be seen on snow as well as in the woods)
-  for (const [wide, color] of [[3, 'rgba(10, 40, 90, 0.3)'], [2, 'rgba(180, 230, 255, 0.5)']] as const) {
+  for (const [wide, color] of [[3, 'rgba(10, 40, 90, 0.55)'], [2, 'rgba(180, 230, 255, 0.85)']] as const) {
     fill(color, (x, y, px, py) => {
       if (!open(x, y)) return;
       if (!open(x, y - 1)) g.rect(px, py, cell, wide);
