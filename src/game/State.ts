@@ -19,7 +19,7 @@ export interface GameState {
   nextUid: number;
   items: Record<string, number>; // the bag
   floor?: number; // the floor of the area it is on (from 1)
-  loot?: { area: string; floors: Record<number, Loot[]>; folk?: Record<number, Folk[]>; sand?: number; grain?: boolean; beaten?: boolean }; // what lies about, and who is met, on this outing
+  loot?: { area: string; floors: Record<number, Loot[]>; folk?: Record<number, Folk[]>; sand?: number; grain?: boolean; beaten?: boolean; mapped?: Record<number, string> }; // what lies about, and who is met, on this outing (mapped: what of each floor has been seen, FloorMap.ts)
   auras?: Auras; // what is at work on the party, for so many more steps
   met?: Record<string, string[]>; // the species fought in each area
   springs?: string[]; // areas whose spring (before the boss) has been reached
