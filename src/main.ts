@@ -11,6 +11,7 @@ import {
   type FieldMap, type FieldObj, TILE, VIEW_H, VIEW_W, type Walker, areaMap, drawAmbient, drawFigure, drawGround, drawLoot, drawSecret, drawSpring, bossThere, drawTall, drawTile, isSolid, objAt, openWayHome, scatterLoot, tamerName,
   walkerPos,
 } from './game/Field';
+import { drawFloorMap, lookAround, mapShown, toggleMap } from './game/FloorMap';
 import { Battle, type Battler } from './game/Battle';
 import { type TownRow, TownView } from './game/TownView';
 import { BattleScene, ranchShare, wait } from './game/BattleScene';
@@ -86,6 +87,7 @@ function press(k: 'up' | 'down' | 'left' | 'right' | 'ok' | 'back'): void {
 for (const type of ['keydown', 'pointerup', 'touchend', 'click']) window.addEventListener(type, () => unlockAudio(), true);
 
 window.addEventListener('keydown', (e) => {
+  if ((e.key === 'm' || e.key === 'M') && !e.repeat && scene === 'field') { toggleMap(); wakeFrame(); }
   const k = KEYMAP[e.key];
   if (!k) return;
   e.preventDefault();
@@ -1422,10 +1424,12 @@ async function fieldMenu(): Promise<void> {
         { label: 'ずかん', value: 'book' },
         { label: 'きろく', value: 'save' },
         { label: '画面', value: 'fps', sub: FPS_NAME[fps], hint: 'うごきの なめらかさ。すくないほど 携帯が 熱くなりにくい' },
+        { label: '地図', value: 'map', sub: mapShown() ? '出す' : '出さない', hint: '見た ところを ダンジョンに 重ねる。黄 つぎの階 / 白 もどる / だいだい アイテム / 緑 人' },
       ], { title: `${st.gold} G`, className: 'fieldmenu', start });
       if (!c) break;
-      start = c === 'fps' ? 7 : 0;
+      start = c === 'fps' ? 7 : c === 'map' ? 8 : 0;
       if (c === 'fps') nextFps();
+      if (c === 'map') toggleMap();
       if (c === 'status') await pickMonster([...st.party, ...st.ranch], `なかま (パーティ${st.party.length} / 牧場${st.ranch.length})`, (m) => (st.party.includes(m) ? `★ Lv${m.level}` : `Lv${m.level}`));
       if (c === 'order') {
         const a = await pickMonster(st.party, 'だれを うごかす？');
@@ -1679,6 +1683,7 @@ const back = (() => {
 function drawField(time: number): void {
   const W = canvas.width;
   const H = canvas.height;
+  lookAround(map, st, player.x, player.y, W, H);
   const pp = walkerPos(player);
   let camX = pp.x * TILE + TILE / 2 - W / 2;
   let camY = pp.y * TILE + TILE / 2 - H / 2;
@@ -1755,6 +1760,7 @@ function drawField(time: number): void {
   things.sort((a, b) => a.y - b.y);
   for (const t of things) t.draw();
   drawAmbient(ctx, map, camX, camY, W, H, time);
+  drawFloorMap(ctx, map, st, pp, time);
 
   // Labels over people and things when next to them.
   const near = facingObj();
