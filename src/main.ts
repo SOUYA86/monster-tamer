@@ -218,6 +218,22 @@ full.addEventListener('click', () => {
   if (document.fullscreenElement) void document.exitFullscreen();
   else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { full.hidden = true; });
 });
+// The floor's map on or off (FloorMap.ts); shown in a dungeon, and kept in step with the menu and the M key from frame().
+const mapBtn = document.getElementById('map') as HTMLButtonElement;
+mapBtn.addEventListener('click', () => {
+  toggleMap();
+  mapBtn.blur(); // (so that Enter goes on being the game's)
+  wakeFrame();
+});
+let mapBtnIs = '';
+function syncMapBtn(): void {
+  const is = scene !== 'field' ? '' : mapShown() ? 'ON' : 'OFF';
+  if (is === mapBtnIs) return;
+  mapBtnIs = is;
+  mapBtn.hidden = !is;
+  mapBtn.textContent = `地図${is}`;
+  mapBtn.classList.toggle('on', is === 'ON');
+}
 document.getElementById('mute')!.addEventListener('click', (e) => {
   setMuted(!isMuted());
   (e.target as HTMLButtonElement).textContent = isMuted() ? '音OFF' : '音ON';
@@ -1887,6 +1903,7 @@ function frame(time: number): void {
   due = time - due < gap * 2 && time >= due ? due + gap : time;
   const off = time % 800 > 500;
   if (off !== blinkOff) uiRoot.classList.toggle('blink', (blinkOff = off));
+  syncMapBtn();
   const dt = Math.min(50, time - last);
   last = time;
   if (scene === 'field' && map) {
