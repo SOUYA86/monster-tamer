@@ -17,15 +17,16 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
 .win { position: absolute; background: var(--win-bg); border: 3px solid var(--win-border); border-radius: 8px; box-shadow: 0 0 0 2px #000, 0 4px 12px rgba(0,0,0,0.5); padding: 0.5em 0.8em; line-height: 1.5; }
 
 .msg { left: 2%; right: 2%; bottom: 2%; min-height: 24%; white-space: pre-wrap; cursor: pointer; }
-.msg-arrow { position: absolute; right: 0.8em; bottom: 0.2em; animation: blink 0.8s steps(2) infinite; }
-@keyframes blink { 50% { opacity: 0; } }
+.msg-arrow { position: absolute; right: 0.8em; bottom: 0.2em; }
+/* (the blinking is done from main.ts, twice a second or so: a running CSS animation keeps a phone's screen at its full rate) */
+.blink .msg-arrow, .blink .menu-item.sel .cursor { opacity: 0; }
 
 .menu { left: 2%; top: 3%; min-width: 22%; max-height: 66%; display: flex; flex-direction: column; }
 .menu-title { border-bottom: 1px solid #888; margin-bottom: 0.3em; padding-bottom: 0.1em; color: #ffe080; white-space: nowrap; }
 .menu-list { display: grid; column-gap: 1.4em; overflow-y: auto; }
 .menu-item { display: flex; align-items: baseline; gap: 0.4em; cursor: pointer; white-space: nowrap; padding: 0.05em 0; }
 .menu-item .cursor { visibility: hidden; width: 1em; font-size: 0.8em; }
-.menu-item.sel .cursor { visibility: visible; animation: blink 0.8s steps(2) infinite; }
+.menu-item.sel .cursor { visibility: visible; }
 .menu-item .sub { margin-left: auto; padding-left: 1em; color: #bbc; font-size: 0.85em; }
 .menu-item.disabled { color: #666; }
 .menu-help { border-top: 1px solid #555; margin-top: 0.3em; padding-top: 0.2em; font-size: 0.8em; color: #ccd; white-space: normal; max-width: 22em; }
