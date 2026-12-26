@@ -1,7 +1,7 @@
-import { type MonsterData, createMonster, expToNext, knownOf, poolOf, setNextUid } from './Monster';
+import { type MonsterData, createMonster, expToNext, knownOf, poolOf, setNextUid, statsOf } from './Monster';
 import type { Auras } from './Outing';
 import { boutNow } from './Arena';
-import { AREAS, MAIN_AREAS, SPECIES_BY_ID, lineOf, speciesSet } from './data';
+import { AREAS, MAIN_AREAS, SPECIES_BY_ID, fitting, lineOf, sizeOf, speciesSet } from './data';
 
 // Everything that is saved.
 export interface GameState {
@@ -30,6 +30,8 @@ export interface GameState {
   keyLv?: number; // the level the key's room it is in was made for
   // The colosseum: the farthest bout won, the most won in one run from the first, and experience not yet handed out.
   arena?: { far: number; run: number; exp: number; v?: number }; // (v: which scale of bouts the records are on)
+  sized?: 1; // the 大 and 特大 from before there were sizes have been seen to
+  sentHome?: string[]; // who went to the ranch for want of room then: told of once
   cover?: 1; // the monsters from before かばう have been given it to learn
   deeds?: { bred: number; star: number; bought: number; lost: number }; // what the townspeople take note of
 }
@@ -52,7 +54,18 @@ export interface Folk {
   done?: boolean; // the tamer is beaten, the seller's rare thing is sold
 }
 
-export const PARTY_MAX = 3;
+export const PARTY_MAX = 3; // places: a 大 takes two of them, a 特大 all three
+const sizeOfMon = (m: MonsterData) => sizeOf(SPECIES_BY_ID[m.species]);
+export const placesOf = (list: MonsterData[]): number => list.reduce((n, m) => n + sizeOfMon(m), 0);
+export const hasRoom = (st: GameState, m: MonsterData): boolean => placesOf(st.party) + sizeOfMon(m) <= PARTY_MAX;
+// Those who no longer fit in the party go to the ranch (`first` stays whatever happens). Returns who went.
+export function trimParty(st: GameState, first = st.party[0]): MonsterData[] {
+  const keep = fitting([first, ...st.party.filter((m) => m !== first)], PARTY_MAX, sizeOfMon);
+  const out = st.party.filter((m) => !keep.includes(m));
+  st.party = st.party.filter((m) => keep.includes(m));
+  st.ranch.push(...out);
+  return out;
+}
 const KEY = 'monster-tamer-save-v1';
 
 // The main lands in the order they had before more were added between them.
@@ -83,6 +96,7 @@ export function newGame(starter: string): GameState {
     items: { herb: 3, feather: 1 },
     open: [],
     cover: 1,
+    sized: 1,
     deeds: { bred: 0, star: 0, bought: 0, lost: 0 },
   };
 }
@@ -133,6 +147,19 @@ export function load(): GameState | null {
     // (かばう came later: those of a kind that learns it have it still to learn, once)
     if (!st.cover) for (const m of own) if (speciesSet(SPECIES_BY_ID[m.species]).includes('kabau') && ![...knownOf(m), ...poolOf(m)].some((id) => lineOf(id) === 'kabau')) m.pool!.push('kabau');
     st.cover = 1;
+    // (sizes came later: the big ones have more to learn, once, and take more places)
+    if (!st.sized) {
+      for (const m of own.filter((x) => sizeOfMon(x) > 1)) {
+        const has = [...knownOf(m), ...poolOf(m), ...(m.pending ?? [])].map(lineOf);
+        m.pool!.push(...speciesSet(SPECIES_BY_ID[m.species]).filter((id) => !has.includes(lineOf(id))));
+        const full = statsOf(m);
+        if (m.hp > 0) Object.assign(m, { hp: full.hp, mp: full.mp });
+      }
+      const sent = trimParty(st);
+      if (!st.party.some((m) => m.hp > 0)) st.party[0].hp = statsOf(st.party[0]).hp;
+      if (sent.length) st.sentHome = sent.map((m) => m.name);
+    }
+    st.sized = 1;
     setNextUid(st.nextUid);
     return st;
   } catch {
@@ -148,7 +175,7 @@ export function addMonster(st: GameState, m: MonsterData): 'party' | 'ranch' {
   st.nextUid = Math.max(st.nextUid, m.uid + 1);
   if (!st.owned.includes(m.species)) st.owned.push(m.species);
   if (!st.seen.includes(m.species)) st.seen.push(m.species);
-  if (st.party.length < PARTY_MAX) {
+  if (hasRoom(st, m)) {
     st.party.push(m);
     return 'party';
   }

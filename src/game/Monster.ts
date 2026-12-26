@@ -1,4 +1,4 @@
-import { needOf, FAMILY_RECIPES, GROWTH, KIT_MAX, LEARN, LEARN_MIN_LEVEL, SECRETS, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, baseOf, evolveAny, lineOf, speciesSet, variantOf, type Area, type Species, type Stats } from './data';
+import { needOf, FAMILY_RECIPES, GROWTH, SIZE_MULT, kitMax, sizeOf, LEARN, LEARN_MIN_LEVEL, SECRETS, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, baseOf, evolveAny, lineOf, speciesSet, variantOf, type Area, type Species, type Stats } from './data';
 
 // One monster: a wild one met in battle or one of the player's own.
 
@@ -23,9 +23,9 @@ export interface MonsterData {
   inherited: string[]; // old saves: skills taken over by breeding
   traits?: string[]; // old saves: traits taken over by breeding
   kit?: string[]; // old saves: the three skills and traits chosen at breeding
-  known?: string[]; // the skills and traits it has (eight at most), in the form it has them
+  known?: string[]; // the skills and traits it has (eight at most; the big ones more: kitMax), in the form it has them
   pool?: string[]; // what it can still learn
-  pending?: string[]; // learned while it already had eight: waiting for the player to choose what to drop
+  pending?: string[]; // learned while it had no room: waiting for the player to choose what to drop
   arts?: string[]; // the 秘伝 that came to it (learned or given up: each comes once)
   tactic: Tactic;
   generation: number;
@@ -51,9 +51,10 @@ export function expToNext(level: number): number {
 export function statsOf(m: { species: string; level: number; plus: number; bonus?: Partial<Stats> }): Stats {
   const sp = SPECIES_BY_ID[m.species];
   const b = m.bonus ?? {};
+  const big = SIZE_MULT[sizeOf(sp)];
   const out = {} as Stats;
   for (const k of Object.keys(GROWTH) as Array<keyof Stats>) {
-    const base = sp.base[k];
+    const base = sp.base[k] * (big[k] ?? 1);
     out[k] = Math.max(1, Math.floor((base + base * GROWTH[k] * (m.level - 1)) * (1 + m.plus / 40))) + (b[k] ?? 0);
   }
   return out;
@@ -120,7 +121,7 @@ export function learnNew(m: MonsterData, auto = false): string[] {
   for (const id of ready) {
     m.pool = m.pool!.filter((x) => x !== id);
     if (known.some((k) => lineOf(k) === lineOf(id)) || m.pending?.includes(id)) continue;
-    if (known.length >= KIT_MAX) {
+    if (known.length >= kitMax(SPECIES_BY_ID[m.species])) {
       if (auto) {
         known.sort((a, b) => LEARN[a].lv - LEARN[b].lv);
         known.shift();
@@ -138,7 +139,7 @@ export function learnNew(m: MonsterData, auto = false): string[] {
   if (art) {
     (m.arts ??= []).push(art);
     out.push(`${m.name}の 中で ちからと ちからが むすびついた…！`);
-    if (known.length >= KIT_MAX) (m.pending ??= []).push(art);
+    if (known.length >= kitMax(SPECIES_BY_ID[m.species])) (m.pending ??= []).push(art);
     else {
       known.push(art);
       out.push(SKILLS[art] ? `秘伝の技 ${SKILLS[art].name}を ひらめいた！` : `秘伝の体質「${TRAITS[art].name}」に めざめた！`);
@@ -359,7 +360,7 @@ export function breedPlan(pedigree: MonsterData, partner: MonsterData, child: Sp
     if (!cur || LEARN[id].lv < LEARN[cur].lv) best.set(l, id);
   }
   const pool = [...best.values()].sort((x, y) => LEARN[x].lv - LEARN[y].lv);
-  return { known: known.slice(0, KIT_MAX), pool };
+  return { known: known.slice(0, kitMax(child)), pool };
 }
 
 // The species the child may be: what the two make together -- with either as the pedigree, since that can make

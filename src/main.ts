@@ -1,12 +1,12 @@
 import './style.css';
 import { AURA_NAME, CALL_SAND, GRAIN_SAND, SAND, boonAt, meetRate, stepSand, turnSand, walkSpeed } from './game/Outing';
-import { RARES, needOf, rumorOf, AREAS, MAIN_AREAS, areaAt, areaById, tierOf, ELEMENT_NAME, FAMILY_NAME, KIT_MAX, LEARN, SKILLS, SKILL_EVOLVE, SPECIES, STAT_NAME, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, evolveAny, floorLevels, resistOf, type Area, type Element, type Family, type Species } from './game/data';
+import { RARES, needOf, rumorOf, AREAS, MAIN_AREAS, areaAt, areaById, tierOf, ELEMENT_NAME, FAMILY_NAME, SIZE_NAME, fitting, kitMax, sizeOf, LEARN, SKILLS, SKILL_EVOLVE, SPECIES, STAT_NAME, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, evolveAny, floorLevels, resistOf, type Area, type Element, type Family, type Species } from './game/data';
 import { ITEMS, ITEM_ORDER, peddlerStock, rollDrop, rollPrize, shopStock, type Ware } from './game/items';
 import {
   BREED_LEVEL, type MonsterData, TACTIC_NAME, bossTeam, wildOne, breed, breedChoices, breedLater, breedPlus, breedResult,
   createMonster, expToNext, gainExp, healFull, knownOf, learnNew, maxLevel, poolOf, settleLearn, skillsOf, speciesOf, statsOf, traitsOf,
 } from './game/Monster';
-import { PARTY_MAX, type GameState, addItem, isOpen, addMonster, hasSave, load, newGame, save, takeItem } from './game/State';
+import { PARTY_MAX, type GameState, addItem, hasRoom, placesOf, trimParty, isOpen, addMonster, hasSave, load, newGame, save, takeItem } from './game/State';
 import {
   type FieldMap, type FieldObj, TILE, VIEW_H, VIEW_W, type Walker, areaMap, drawAmbient, drawFigure, drawGround, drawLoot, drawSecret, drawSpring, bossThere, drawTall, drawTile, isSolid, objAt, openWayHome, scatterLoot, tamerName,
   walkerPos,
@@ -704,16 +704,22 @@ const monsterDetail = (m: MonsterData) => (box: HTMLElement) => {
 
 function ranchRows(): TownRow[] {
   return [
-    { label: `パーティ（${st.party.length}/${PARTY_MAX}）`, head: true },
+    { label: `パーティ（${placesOf(st.party)}/${PARTY_MAX}枠）`, head: true },
     ...st.party.map((m) => ({ label: m.name, key: `m${m.uid}`, sub: monsterLine(m), detail: monsterDetail(m), act: () => ranchParty(m) })),
     { label: `牧場（${st.ranch.length}匹）`, head: true },
     ...st.ranch.map((m) => ({ label: m.name, key: `m${m.uid}`, sub: monsterLine(m), detail: monsterDetail(m), act: () => ranchHome(m) })),
   ];
 }
 
-function swapWith(inParty: MonsterData, home: MonsterData): void {
-  st.party[st.party.indexOf(inParty)] = home;
+// Takes one's place in the party; those there is no room for beside a bigger one go to the ranch (asked first).
+async function swapWith(inParty: MonsterData, home: MonsterData): Promise<void> {
+  const after = st.party.map((m) => (m === inParty ? home : m));
+  const stay = fitting([home, ...after.filter((m) => m !== home)], PARTY_MAX, (m) => sizeOf(speciesOf(m)));
+  const out = after.filter((m) => !stay.includes(m));
+  if (out.length && !(await confirm(`${home.name}は ${sizeOf(speciesOf(home))}枠 つかう。${out.map((m) => m.name).join('と ')}も 牧場に あずけますか？`))) return;
   st.ranch[st.ranch.indexOf(home)] = inParty;
+  st.party = after;
+  trimParty(st, home);
 }
 
 async function ranchParty(m: MonsterData): Promise<void> {
@@ -727,7 +733,7 @@ async function ranchParty(m: MonsterData): Promise<void> {
   ], { title: m.name, className: 'setout' });
   if (c === 'swap') {
     const b = await pickMonster(st.ranch, '牧場の だれを つれていく？');
-    if (b) swapWith(m, b);
+    if (b) await swapWith(m, b);
   } else if (c === 'leave') {
     st.party.splice(at, 1);
     st.ranch.push(m);
@@ -739,17 +745,17 @@ async function ranchParty(m: MonsterData): Promise<void> {
 
 async function ranchHome(m: MonsterData): Promise<void> {
   const c = await menu<string>([
-    { label: 'パーティに くわえる', value: 'take', disabled: st.party.length >= PARTY_MAX },
+    { label: 'パーティに くわえる', value: 'take', disabled: !hasRoom(st, m), sub: `${sizeOf(speciesOf(m))}枠` },
     { label: 'パーティの だれかと いれかえる', value: 'swap' },
     { label: 'わかれる', value: 'release' },
     { label: 'やめる', value: 'quit' },
-  ], { title: m.name, className: 'setout', start: st.party.length >= PARTY_MAX ? 1 : 0 });
+  ], { title: m.name, className: 'setout', start: hasRoom(st, m) ? 0 : 1 });
   if (c === 'take') {
     st.ranch.splice(st.ranch.indexOf(m), 1);
     st.party.push(m);
   } else if (c === 'swap') {
     const a = await pickMonster(st.party, 'パーティの だれと？');
-    if (a) swapWith(a, m);
+    if (a) await swapWith(a, m);
   } else if (c === 'release' && (await confirm(`${m.name}と 本当に わかれますか？`))) {
     st.ranch.splice(st.ranch.indexOf(m), 1);
     await say(`${m.name}は 野に かえっていった…`);
@@ -817,7 +823,7 @@ function arenaDetail(box: HTMLElement, from: number, run: boolean): void {
   const a = st.arena ?? { far: 0, run: 0, exp: 0 };
   box.innerHTML = `<div class="det-head"><b>${run ? '1戦目から 何戦 勝ちぬけるか' : '最大 第何戦まで 行けるか'}</b></div>
     <div class="area-facts"><span>きろく</span><b class="lv">${run ? (a.run ? `${a.run}戦 勝ちぬき` : 'まだ ない') : a.far ? `第${a.far}戦 とっぱ` : 'まず 1戦目から いどもう'}</b>
-    <span>あいて</span><b>1戦に 3体。勝つたびに 強くなる（10戦ごとに 強敵）</b>
+    <span>あいて</span><b>1戦に 3枠ぶん（通常なら 3体）。勝つたびに 強くなる（10戦ごとに 強敵）</b>
     <span>かいふく</span><b>${run ? '1戦ごとに HPと MPが 4分の1、10戦ごとに ぜんぶ もどる' : '1戦ごとに ぜんぶ もどる'}</b>
     <span>きまり</span><b>どうぐと スカウトは なし。負けたら おわり（ゴールドは へらない）</b>
     <span>ごほうび</span><b>ゴールドと 経験値。10戦ごとの はじめての とっぱで きのみ</b>
@@ -859,7 +865,7 @@ async function enterArena(from: number): Promise<void> {
     battle = new BattleScene(st.party, foes, null, false, null, true, 1, n);
     scene = 'battle';
     fade = 0;
-    const outcome = await battle.run(isBigBout(n) ? `第${n}戦！ 強敵 ${foes[1].name}たちが 立ちはだかる！` : `第${n}戦！ ${foes.map((f) => f.name).join('と ')}が あいてだ！`);
+    const outcome = await battle.run(isBigBout(n) ? `第${n}戦！ 強敵 ${foes[0].name}${foes.length > 1 ? 'たち' : ''}が 立ちはだかる！` : `第${n}戦！ ${foes.map((f) => f.name).join('と ')}が あいてだ！`);
     if (outcome !== 'win') {
       lost = outcome === 'lose';
       break;
@@ -931,7 +937,7 @@ async function nextBout(n: number, run: boolean): Promise<boolean> {
 // The experience of a run is handed out all at once, when it is over.
 async function payArena(): Promise<void> {
   const a = arenaOf();
-  const each = Math.max(1, Math.floor(a.exp / st.party.length) + Math.floor(a.exp * 0.15));
+  const each = Math.max(1, Math.floor(a.exp / placesOf(st.party)) + Math.floor(a.exp * 0.15));
   a.exp = 0;
   await say(`コロシアムで たたかった なかまは それぞれ ${each}ポイントの 経験値を かくとく！`);
   for (const m of st.party) {
@@ -1206,7 +1212,9 @@ async function tamer(o: FieldObj): Promise<void> {
     return;
   }
   if (!st.party.some((m) => m.hp > 0)) return;
-  const team = f.team!.slice(0, Math.max(1, Math.min(3, st.party.length)));
+  const places = ([id]: [string, number, number]) => sizeOf(speciesOf({ species: id }));
+  let team = fitting(f.team!, placesOf(st.party), places);
+  if (!team.length) team = [[...f.team!].sort((a, b) => places(a) - places(b))[0]];
   await say([`${who}「きみも まもの使いか！ ひとつ 手合わせ しないか？」`, `（あいて: Lv${team[0][1]}くらいの まもの ${team.length}匹。負けても ぜんめつには ならない）`]);
   if (!(await confirm('手合わせを しますか？'))) return;
   hideMessage();
@@ -1225,9 +1233,11 @@ async function tamer(o: FieldObj): Promise<void> {
   save(st);
 }
 
+const sizeTag = (m: MonsterData) => (sizeOf(speciesOf(m)) > 1 ? `[${SIZE_NAME[sizeOf(speciesOf(m))]}] ` : '');
+
 function monsterLine(m: MonsterData): string {
   const s = statsOf(m);
-  return `Lv${m.level} HP${m.hp}/${s.hp}`;
+  return `${sizeTag(m)}Lv${m.level} HP${m.hp}/${s.hp}`;
 }
 
 function detailHtml(m: MonsterData): string {
@@ -1248,7 +1258,7 @@ function detailHtml(m: MonsterData): string {
   ahead.sort((a, b) => a[0] - b[0]);
   const nexts = ahead.filter(([lv]) => lv > m.level).slice(0, 2).map(([lv, txt]) => `Lv${lv} ${txt}`).join(' / ');
   const left = poolOf(m).length;
-  return `<div class="det-head"><b>${m.name}</b> <span>${FAMILY_NAME[sp.family]} ★${sp.rank}${sp.variant ? ` [${VARIANT_BY_ID[sp.variant].label}]` : ''}</span> <span class="plus">+${m.plus}</span></div>
+  return `<div class="det-head"><b>${m.name}</b> <span>${FAMILY_NAME[sp.family]} ★${sp.rank}${sp.variant ? ` [${VARIANT_BY_ID[sp.variant].label}]` : ''}</span>${sizeOf(sp) > 1 ? ` <span class="size">${SIZE_NAME[sizeOf(sp)]}・${sizeOf(sp)}枠</span>` : ''} <span class="plus">+${m.plus}</span></div>
     <div class="det-grid">
       <span>レベル</span><b>${m.level} / ${maxLevel(m)}</b><span>つぎまで</span><b>${m.level >= maxLevel(m) ? '-' : expToNext(m.level) - m.exp}</b>
       <span>HP</span><b>${m.hp}/${s.hp}</b><span>MP</span><b>${m.mp}/${s.mp}</b>
@@ -1257,7 +1267,7 @@ function detailHtml(m: MonsterData): string {
       <span>さくせん</span><b>${TACTIC_NAME[m.tactic]}</b><span>世代</span><b>${m.generation}</b>
     </div>
     <div class="det-skills">とくぎ: ${skills}</div>
-    <div class="det-skills">体質: ${traits}<span class="sk none">${count}/${KIT_MAX}</span></div>
+    <div class="det-skills">体質: ${traits}<span class="sk none">${count}/${kitMax(sp)}</span></div>
     <div class="det-skills">耐性: ${resistText(sp)}</div>
     ${nexts ? `<div class="det-next">つぎ: ${nexts}${left > 1 ? `（おぼえられる のこり ${left}）` : ''}</div>` : ''}
     <div class="det-desc">${sp.desc}</div>`;
@@ -1360,7 +1370,7 @@ function compareHtml(a: MonsterData, b: MonsterData): string {
   const [x, y] = [statsOf(a), statsOf(b)];
   const head = (m: MonsterData, tag: string) => {
     const sp = speciesOf(m);
-    return `<div class="cmp-head"><canvas width="96" height="136"></canvas><div><small>${tag}</small><b>${m.name}</b><span>${FAMILY_NAME[sp.family]} ★${sp.rank} <i>+${m.plus}</i></span><span>Lv${m.level} / ${maxLevel(m)}</span></div></div>`;
+    return `<div class="cmp-head"><canvas width="96" height="136"></canvas><div><small>${tag}</small><b>${m.name}</b><span>${FAMILY_NAME[sp.family]} ★${sp.rank} <i>+${m.plus}</i></span><span>${sizeTag(m)}Lv${m.level} / ${maxLevel(m)}</span></div></div>`;
   };
   const row = (k: keyof typeof STAT_NAME) => `<b class="${x[k] > y[k] ? 'up' : ''}">${x[k]}</b><span>${STAT_NAME[k]}</span><b class="${y[k] > x[k] ? 'up' : ''}">${y[k]}</b>`;
   const skills = (m: MonsterData) => `<div>${skillsOf(m).map((id) => `<span class="sk${SKILLS[id].secret ? ' hi' : SKILLS[id].signature ? ' sig' : ''}">${SKILLS[id].name}</span>`).join('') || 'なし'}</div>`;
@@ -1381,12 +1391,12 @@ function paintPortrait(port: HTMLCanvasElement, m: MonsterData, dx = 1): void {
   if (spr) c.drawImage(spr, 0, 0, 96, 136);
 }
 
-// Something learned while it already has eight: the player picks one to forget (or gives up the new one).
+// Something learned while it has no room: the player picks one to forget (or gives up the new one).
 async function settlePending(m: MonsterData): Promise<void> {
   const name = (id: string) => (SKILLS[id] ? SKILLS[id].name : `〈${TRAITS[id].name}〉`);
   const desc = (id: string) => `${SKILLS[id] ? '[とくぎ] ' + SKILLS[id].desc : '[体質] ' + TRAITS[id].desc}`;
   for (const id of [...(m.pending ?? [])]) {
-    await say([`${m.name}は ${SKILLS[id]?.secret || TRAITS[id]?.secret ? '秘伝の ' : ''}${name(id)}を おぼえようと している。`, `しかし とくぎと体質は もう ${KIT_MAX}つ ある！`]);
+    await say([`${m.name}は ${SKILLS[id]?.secret || TRAITS[id]?.secret ? '秘伝の ' : ''}${name(id)}を おぼえようと している。`, `しかし とくぎと体質は もう ${kitMax(speciesOf(m))}つ ある！`]);
     for (;;) {
       const drop = await menu<string>(
         [...knownOf(m).map((k) => ({ label: name(k), value: k, hint: desc(k) })), { label: `${name(id)}（おぼえない）`, value: id, sub: 'NEW', hint: desc(id) }],
@@ -1514,10 +1524,16 @@ function pickWeighted<T>(list: Array<[T, number]>): T {
 
 async function wildBattle(area: Area): Promise<void> {
   const r = Math.random();
-  const n = Math.min(st.party.length + 1, r < 0.45 ? 1 : r < 0.85 ? 2 : 3);
+  // (in places: a big one stands for as many as it takes)
+  const most = Math.min(3, placesOf(st.party) + 1);
+  const n = Math.min(most, r < 0.45 ? 1 : r < 0.85 ? 2 : 3);
   const foes: MonsterData[] = [];
-  for (let i = 0; i < n; i++) {
-    const id = pickWeighted(area.encounters);
+  for (let left = n; left > 0; left -= sizeOf(speciesOf(foes[foes.length - 1]))) {
+    // (the first may be a big one even so; those after it are ones there is still room for)
+    const room = foes.length ? left : most;
+    const list = area.encounters.filter(([id]) => sizeOf(speciesOf({ species: id })) <= room);
+    if (!list.length) break;
+    const id = pickWeighted(list);
     const [lo, hi] = floorLevels(area, map.floor);
     const lv = lo + Math.floor(Math.random() * (hi - lo + 1));
     foes.push(wildOne(area, id, lv));
@@ -1643,6 +1659,18 @@ async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intr
 
 // --- title ---------------------------------------------------------------------------------------
 
+// A save from before there were sizes: who no longer fitted in the party is told of once.
+async function tellSizes(): Promise<void> {
+  const sent = st.sentHome;
+  if (!sent) return;
+  delete st.sentHome;
+  busy = true;
+  await say(['まものに 大きさが できた！ 大は 2枠、特大は 3枠を つかう（パーティは 3枠まで）。', `入りきらなく なった ${sent.join('と ')}は 牧場に あずけられた。`]);
+  hideMessage();
+  save(st);
+  busy = false;
+}
+
 async function title(): Promise<void> {
   scene = 'title';
   music('title');
@@ -1659,14 +1687,14 @@ async function title(): Promise<void> {
       if (!area) {
         for (const m of [...st.party, ...st.ranch]) healFull(m); // (the game may have been closed in the middle of the colosseum)
         openTown();
-        return;
+        return tellSizes();
       }
       const m = areaMap(area, st, st.floor || 1);
       // (a save from before the areas had floors starts at the way in)
       const fits = !!st.floor && !isSolid(m, st.x, st.y) && !objAt(m, st.x, st.y);
       enterMap(m, fits ? st.x : m.start.x, fits ? st.y : m.start.y);
       scene = 'field';
-      return;
+      return tellSizes();
     }
   }
   if (hasSave() && !(await confirm('いまの 記録は きえてしまいます。はじめから あそびますか？'))) return title();
@@ -1723,7 +1751,7 @@ function drawField(time: number): void {
     } else if (o.kind === 'spring') {
       things.push({ y: o.y, draw: () => drawSpring(ctx, px, py, time) });
     } else if (o.model && o.color) {
-      const scale = o.kind === 'boss' ? 1.6 : 1;
+      const scale = o.kind === 'boss' ? [1.6, 1.6, 2.1, 2.6][o.size ?? 1] : 1;
       things.push({
         y: o.y,
         draw: () => {
@@ -1744,7 +1772,7 @@ function drawField(time: number): void {
     const sp = speciesOf(mon);
     // Ones further back are drawn under the ones ahead when they share a tile.
     const fMoving = moving && (f.x !== f.fromX || f.y !== f.fromY);
-    things.push({ y: fp.y - (i + 1) * 0.001, draw: () => drawFigure(ctx, sp.model, sp.color, f.facing, Math.round(fp.x * TILE - camX), Math.round(fp.y * TILE - camY), time + 300 * (i + 1), fMoving, sp.tints, sp.variant, (fp.x + fp.y) / 2) });
+    things.push({ y: fp.y - (i + 1) * 0.001, draw: () => drawFigure(ctx, sp.model, sp.color, f.facing, Math.round(fp.x * TILE - camX), Math.round(fp.y * TILE - camY), time + 300 * (i + 1), fMoving, sp.tints, sp.variant, (fp.x + fp.y) / 2, sizeOf(sp)) });
   });
   things.push({ y: pp.y + 0.01, draw: () => drawFigure(ctx, PLAYER_MODEL, PLAYER_COLOR, player.facing, Math.round(pp.x * TILE - camX), Math.round(pp.y * TILE - camY), time, moving, undefined, undefined, (pp.x + pp.y) / 2) });
   // What lies behind every figure in sight: the ground, the grass and water, the trees of the rows above. While the view
