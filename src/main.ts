@@ -1393,8 +1393,22 @@ async function flashScreen(): Promise<void> {
 
 // --- field menu -----------------------------------------------------------------------------
 
+// 画面: how many pictures a second while something moves (frameGap); fewer keep a phone cooler. Kept on this device.
+const FPS_NAME: Record<number, string> = { 30: 'ふつう 30', 40: 'ややなめらか 40', 60: 'なめらか 60' };
+const FPS_KEY = 'monster-tamer-fps';
+let fps = 30;
+try {
+  const kept = Number(localStorage.getItem(FPS_KEY));
+  if (FPS_NAME[kept]) fps = kept;
+} catch { /* (no storage: the usual) */ }
+function nextFps(): void {
+  fps = fps === 30 ? 40 : fps === 40 ? 60 : 30;
+  try { localStorage.setItem(FPS_KEY, String(fps)); } catch { /* (only not remembered) */ }
+}
+
 async function fieldMenu(): Promise<void> {
   busy = true;
+  let start = 0;
   try {
     // Anything left waiting to be learned (an old save, a battle closed early) is settled first.
     for (const m of [...st.party, ...st.ranch]) if (m.pending?.length) await settlePending(m);
@@ -1407,8 +1421,11 @@ async function fieldMenu(): Promise<void> {
         { label: 'さくせん', value: 'tactic' },
         { label: 'ずかん', value: 'book' },
         { label: 'きろく', value: 'save' },
-      ], { title: `${st.gold} G`, className: 'fieldmenu' });
+        { label: '画面', value: 'fps', sub: FPS_NAME[fps], hint: 'うごきの なめらかさ。すくないほど 携帯が 熱くなりにくい' },
+      ], { title: `${st.gold} G`, className: 'fieldmenu', start });
       if (!c) break;
+      start = c === 'fps' ? 7 : 0;
+      if (c === 'fps') nextFps();
       if (c === 'status') await pickMonster([...st.party, ...st.ranch], `なかま (パーティ${st.party.length} / 牧場${st.ranch.length})`, (m) => (st.party.includes(m) ? `★ Lv${m.level}` : `Lv${m.level}`));
       if (c === 'order') {
         const a = await pickMonster(st.party, 'だれを うごかす？');
@@ -1652,6 +1669,13 @@ async function title(): Promise<void> {
 
 // --- drawing -----------------------------------------------------------------------------------------
 
+// (drawField's picture of what lies behind the figures)
+const BACK_MS = 150;
+const back = (() => {
+  const pic = document.createElement('canvas');
+  return { pic, g: pic.getContext('2d', { alpha: false })!, map: null as FieldMap | null, key: '', at: 0 };
+})();
+
 function drawField(time: number): void {
   const W = canvas.width;
   const H = canvas.height;
@@ -1661,26 +1685,16 @@ function drawField(time: number): void {
   // (a map narrower than the picture sits in its middle, with woods around)
   camX = map.w * TILE < W ? (map.w * TILE - W) / 2 : Math.max(0, Math.min(map.w * TILE - W, camX));
   camY = Math.max(0, Math.min(map.h * TILE - H, camY));
-  drawGround(ctx, map, camX, camY, W, H);
   const x0 = Math.floor(camX / TILE);
   const y0 = Math.floor(camY / TILE);
   const cols = Math.ceil(W / TILE);
-  for (let ty = y0; ty <= y0 + VIEW_H + 1; ty++) {
-    for (let tx = x0; tx <= x0 + cols + 1; tx++) {
-      drawTile(ctx, map, tx, ty, Math.round(tx * TILE - camX), Math.round(ty * TILE - camY), time);
-    }
-  }
   // Tall things and figures, back to front by row.
   type Thing = { y: number; draw: () => void };
   const things: Thing[] = [];
-  for (let ty = y0 - 1; ty <= y0 + VIEW_H + 2; ty++) {
-    for (let tx = x0 - 1; tx <= x0 + cols + 1; tx++) {
-      if ((map.tiles[ty]?.[tx] ?? 'T') === 'T') things.push({ y: ty, draw: () => drawTall(ctx, map, tx, ty, Math.round(tx * TILE - camX), Math.round(ty * TILE - camY)) });
-    }
-  }
   for (const o of map.objs) {
     const px = Math.round(o.x * TILE - camX);
     const py = Math.round(o.y * TILE - camY);
+    if (px < -TILE * 3 || px > W + TILE * 2 || py < -TILE * 2 || py > H + TILE * 4) continue; // (out of sight)
     if (o.kind === 'item') {
       things.push({ y: o.y - 0.1, draw: () => drawLoot(ctx, px, py, time) });
     } else if (o.kind === 'secret') {
@@ -1712,6 +1726,32 @@ function drawField(time: number): void {
     things.push({ y: fp.y - (i + 1) * 0.001, draw: () => drawFigure(ctx, sp.model, sp.color, f.facing, Math.round(fp.x * TILE - camX), Math.round(fp.y * TILE - camY), time + 300 * (i + 1), fMoving, sp.tints, sp.variant, (fp.x + fp.y) / 2) });
   });
   things.push({ y: pp.y + 0.01, draw: () => drawFigure(ctx, PLAYER_MODEL, PLAYER_COLOR, player.facing, Math.round(pp.x * TILE - camX), Math.round(pp.y * TILE - camY), time, moving, undefined, undefined, (pp.x + pp.y) / 2) });
+  // What lies behind every figure in sight: the ground, the grass and water, the trees of the rows above. While the view
+  // stands still it is kept in a picture of its own for a moment (the grass takes its next sway only every 164 ms).
+  const above = Math.min(...things.map((t) => t.y));
+  const tree = (g: CanvasRenderingContext2D, tx: number, ty: number) => drawTall(g, map, tx, ty, Math.round(tx * TILE - camX), Math.round(ty * TILE - camY));
+  const paintBack = (g: CanvasRenderingContext2D) => {
+    drawGround(g, map, camX, camY, W, H);
+    for (let ty = y0; ty <= y0 + VIEW_H + 1; ty++) {
+      for (let tx = x0; tx <= x0 + cols + 1; tx++) drawTile(g, map, tx, ty, Math.round(tx * TILE - camX), Math.round(ty * TILE - camY), time);
+    }
+    for (let ty = y0 - 1; ty <= y0 + VIEW_H + 2 && ty < above; ty++) {
+      for (let tx = x0 - 1; tx <= x0 + cols + 1; tx++) tree(g, tx, ty);
+    }
+  };
+  if (moving) paintBack(ctx);
+  else {
+    const key = `${camX},${camY}|${W}|${above}|${st.floor}`;
+    if (back.map !== map || back.key !== key || time - back.at > BACK_MS || time < back.at) {
+      if (back.pic.width !== W || back.pic.height !== H) Object.assign(back.pic, { width: W, height: H });
+      paintBack(back.g);
+      Object.assign(back, { map, key, at: time });
+    }
+    ctx.drawImage(back.pic, 0, 0);
+  }
+  for (let ty = Math.max(y0 - 1, Math.ceil(above)); ty <= y0 + VIEW_H + 2; ty++) {
+    for (let tx = x0 - 1; tx <= x0 + cols + 1; tx++) if ((map.tiles[ty]?.[tx] ?? 'T') === 'T') things.push({ y: ty, draw: () => tree(ctx, tx, ty) });
+  }
   things.sort((a, b) => a.y - b.y);
   for (const t of things) t.draw();
   drawAmbient(ctx, map, camX, camY, W, H, time);
@@ -1788,51 +1828,57 @@ function drawTitle(time: number): void {
   ctx.fillText('― モンスター育成RPG 試作 ―', W / 2, 170);
 }
 
-// How often the picture is drawn: up to 60 times a second while something moves (a 120 Hz phone's every other refresh),
-// 20 while everything stands and only breathes, 15 under a window that waits for the player. Between those slower
-// pictures a timer waits, not the screen's own beat, so that a phone can rest, and stay cool; a key wakes it at once.
-const GAP_BUSY = 1000 / 60;
+// How often the picture is drawn: while something moves, as often as 画面 in the menu says (30 times a second unless 60
+// or 40 is picked); 20 while everything stands and only breathes, 12.5 once it has for a while (as often as the
+// breathing changes its pose), 15 under a window that waits for the player. Between pictures a timer waits, not the
+// screen's own beat (a 120 Hz phone's, asked for only to be skipped, keeps it awake all the same), so that a phone can
+// rest, and stay cool; a key wakes it at once.
+const REFRESH = 1000 / 60;
 const GAP_REST = 50;
+const GAP_LONG_REST = 80;
+const REST_AFTER = 5000;
 const GAP_WINDOW = 66;
+let livelyAt = 0; // when something last moved
 function frameGap(time: number): number {
-  if (fade > 0 || time - flashAt < 900) return GAP_BUSY;
-  if (scene === 'battle' && battle) return battle.lively(time) ? GAP_BUSY : uiBusy() ? GAP_REST : GAP_BUSY * 2;
+  const lively = (): number => { livelyAt = time; return 1000 / fps; };
+  const rest = (): number => (time - livelyAt > REST_AFTER ? GAP_LONG_REST : GAP_REST);
+  if (fade > 0 || time - flashAt < 900) return lively();
+  if (scene === 'battle' && battle) return battle.lively(time) || !uiBusy() ? lively() : rest();
   if (scene === 'field' && map) {
-    if (player.t < 1) return GAP_BUSY;
+    if (player.t < 1) return lively();
     if (uiBusy()) return GAP_WINDOW;
-    return held.size || tapped ? GAP_BUSY : GAP_REST;
+    return held.size || tapped ? lively() : rest();
   }
   return GAP_WINDOW;
 }
-let resting = 0; // the timer waiting for the next slow picture
-function nextFrame(): void {
-  // (while there are pictures of monsters still to make, a little is made at a time, often enough)
-  const gap = warmLeft() ? Math.min(GAP_BUSY * 2, frameGap(last)) : frameGap(last);
-  if (gap <= GAP_BUSY * 2) requestAnimationFrame(frame);
-  else {
-    resting = window.setTimeout(() => {
-      resting = 0;
-      requestAnimationFrame(frame);
-    }, gap - 12);
-  }
+let waiting = 0; // the timer waiting for the next picture
+let asked = false;
+function askFrame(): void {
+  clearTimeout(waiting);
+  waiting = 0;
+  if (asked) return;
+  asked = true;
+  requestAnimationFrame(frame);
+}
+function frameIn(ms: number): void {
+  if (ms <= REFRESH + 2) return askFrame();
+  clearTimeout(waiting);
+  waiting = window.setTimeout(askFrame, ms - 8);
 }
 function wakeFrame(): void {
-  if (!resting) return;
-  clearTimeout(resting);
-  resting = 0;
-  requestAnimationFrame(frame);
+  if (waiting) askFrame();
 }
 
 const uiRoot = document.getElementById('ui')!;
 let blinkOff = false;
 let last = performance.now();
+let due = 0; // when this picture was due: counted from there, 40 a second on a 60 Hz screen is 40, not 30
 function frame(time: number): void {
+  asked = false;
+  const gap = frameGap(time);
   // (a few ms short of the gap still draws, so that a 60 Hz refresh a little early is not skipped)
-  const gap = Math.min(GAP_BUSY * 2, frameGap(last));
-  if (time - last < gap - 4 && time >= last) {
-    requestAnimationFrame(frame);
-    return;
-  }
+  if (time - due < gap - 4 && time >= due) return frameIn(due + gap - time);
+  due = time - due < gap * 2 && time >= due ? due + gap : time;
   const off = time % 800 > 500;
   if (off !== blinkOff) uiRoot.classList.toggle('blink', (blinkOff = off));
   const dt = Math.min(50, time - last);
@@ -1857,7 +1903,9 @@ function frame(time: number): void {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
   tickWarm(4);
-  nextFrame();
+  // (while there are pictures of monsters still to make, a little is made at a time, often enough)
+  const now = performance.now();
+  frameIn(due + (warmLeft() ? Math.min(33, frameGap(now)) : frameGap(now)) - now);
 }
 
 // Behind the loading screen (index.html): draw the title's monsters, so the title moves smoothly from its first frame.
@@ -1883,7 +1931,7 @@ async function boot(): Promise<void> {
     const sp = speciesOf(lead);
     for (const dy of [1, -1]) warm(sp.model, sp.color, { dx: 0, dy }, sp.tints, sp.variant);
   }
-  requestAnimationFrame(frame);
+  askFrame();
   void title();
 }
 void boot();
