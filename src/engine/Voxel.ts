@@ -21,14 +21,28 @@ import { type Facing, type Rgb, mix, paletteFor, parseHex } from './Color';
 // cubes across, so the shapes come out RES times as fine: rounder bodies, smoother outlines, and
 // shading that follows the curve instead of the blocks.
 export const RES = 2;
-export const NX = 24 * RES;
-export const NY = 24 * RES;
-export const NZ = 28 * RES;
-const HALF_X = NX / 2;
-const HALF_Y = NY / 2;
-const CELLS = NX * NY * NZ;
+let NX = 24 * RES;
+let NY = 24 * RES;
+const NZ = 28 * RES;
+let HALF_X = NX / 2;
+let HALF_Y = NY / 2;
+let CELLS = NX * NY * NZ;
 
 const PIXELS = 24 * RES;
+let WIDTH = PIXELS; // of the picture
+
+// Runs `f` with a wider grid and picture, so that a long one seen from the side keeps its tail (and its wings, spread).
+// A model is built, posed and drawn all in one grid or all in the other: see Voxels.wide.
+const WIDE = 36 * RES;
+export function inWideGrid<T>(f: () => T): T {
+  const set = (n: number) => {
+    NX = NY = WIDTH = n;
+    HALF_X = HALF_Y = n / 2;
+    CELLS = NX * NY * NZ;
+  };
+  set(WIDE);
+  try { return f(); } finally { set(PIXELS); }
+}
 // The rows a character's sprite has above its tile: the camera looks down, so a tall figure's head rises past the
 // top of a square image. (Items stay low, and square.)
 export const HEADROOM = 10 * RES;
@@ -94,7 +108,15 @@ export class Voxels {
 
   // A model is only described here; its cubes are put together by ready(), the first time it is drawn. (All of them at
   // once, as the game starts, would take many seconds and hundreds of megabytes.)
-  constructor(private build: ((m: Voxels) => void) | null) {}
+  constructor(private build: ((m: Voxels) => void) | null) {
+    this.source = build;
+  }
+  private readonly source: ((m: Voxels) => void) | null;
+  private twin: Voxels | null = null;
+  // The same model for the wider grid (only to be used inside inWideGrid).
+  get wide(): Voxels {
+    return (this.twin ??= new Voxels(this.source));
+  }
 
   ready(): this {
     if (this.build) {
@@ -599,7 +621,6 @@ const NEAR = (() => {
   const dy: number[] = [];
   const dz: number[] = [];
   const w: number[] = [];
-  const at: number[] = [];
   for (let z = -R; z <= R; z++) {
     for (let y = -R; y <= R; y++) {
       for (let x = -R; x <= R; x++) {
@@ -608,19 +629,25 @@ const NEAR = (() => {
         dy.push(y);
         dz.push(z);
         w.push(1 / (x * x + y * y + z * z));
-        at.push((z * NY + y) * NX + x);
       }
     }
   }
-  return { R, dx, dy, dz, w, at, n: dx.length };
+  return { R, dx, dy, dz, w, n: dx.length };
 })();
+const NEAR_AT = new Map<number, number[]>(); // (by the grid's width)
+function nearAt(): number[] {
+  let at = NEAR_AT.get(NX);
+  if (!at) NEAR_AT.set(NX, (at = NEAR.dx.map((x, q) => (NEAR.dz[q] * NY + NEAR.dy[q]) * NX + x)));
+  return at;
+}
 function smoothNormal(cells: Uint8Array, hit: Hit): [number, number, number, number] {
   let gx = 0;
   let gy = 0;
   let gz = 0;
   let solid = 0;
   let total = 0;
-  const { R, dx, dy, dz, w, at, n } = NEAR;
+  const { R, dx, dy, dz, w, n } = NEAR;
+  const at = nearAt();
   const ci = hit.ci;
   const cj = hit.cj;
   const ck = hit.ck;
@@ -771,11 +798,35 @@ function colorOf(palette: Record<string, string>, mat: string, intensity: number
   return m < 0 ? mix(base, SHADE, -m * 0.5) : mix(base, SHINE, Math.min(0.75, m * 0.3));
 }
 
+// Where a posed figure lies in the picture, without drawing it: left and right of the middle, above and below its ground.
+export function cellsExtent(cells: Uint8Array, facing: Facing): { x0: number; x1: number; top: number; bottom: number } {
+  const yaw = Math.atan2(-Math.sign(facing.dy), Math.sign(facing.dx)) + Math.PI / 2;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), ce = Math.cos(ELEVATION), se = Math.sin(ELEVATION);
+  let x0 = Infinity, x1 = -Infinity, top = -Infinity, bottom = Infinity;
+  let n = 0;
+  for (let k = 0; k < NZ; k++) {
+    for (let j = 0; j < NY; j++) {
+      for (let i = 0; i < NX; i++, n++) {
+        if (!cells[n]) continue;
+        const x = i + 0.5 - HALF_X, y = j + 0.5 - HALF_Y;
+        const u = cy * x - sy * y;
+        const v = (sy * x + cy * y) * se + (k + 0.5) * ce;
+        if (u < x0) x0 = u;
+        if (u > x1) x1 = u;
+        if (v > top) top = v;
+        if (v < bottom) bottom = v;
+      }
+    }
+  }
+  return n && x1 >= x0 ? { x0, x1, top, bottom } : { x0: 0, x1: 0, top: 0, bottom: 0 };
+}
+
 // Draws a grid for one heading (components -1..1; (0, 1) is "down", i.e.
 // toward the viewer) into a TILE_SIZE canvas, tinted by the monster's color. `headroom` and `footroom` are rows
 // added above and below the square. With `shadow`, the floor under the figure is darkened where it stands (or
-// hovers) over it.
-export function renderCells(cells: Uint8Array, base: string, facing: Facing, tints?: Record<string, string>, headroom = 0, footroom = 0, shadow = false): HTMLCanvasElement {
+// hovers) over it. `broad` draws it that many times as broad (and the picture with it).
+export function renderCells(cells: Uint8Array, base: string, facing: Facing, tints?: Record<string, string>, headroom = 0, footroom = 0, shadow = false, broad = 1): HTMLCanvasElement {
+  const across = Math.round((WIDTH * broad) / 2) * 2;
   const fx = Math.sign(facing.dx);
   const fy = Math.sign(facing.dy);
   // Map "down" is toward the camera, which is model -y.
@@ -787,10 +838,10 @@ export function renderCells(cells: Uint8Array, base: string, facing: Facing, tin
   const palette = { ...paletteFor(base), ...tints };
 
   const rows = PIXELS + headroom + footroom;
-  const color: Array<Rgb | null> = new Array(PIXELS * rows).fill(null);
-  const depth = new Array<number>(PIXELS * rows).fill(Infinity);
+  const color: Array<Rgb | null> = new Array(across * rows).fill(null);
+  const depth = new Array<number>(across * rows).fill(Infinity);
   // The floor in the figure's shade: what lies straight under any part of it.
-  const shaded = new Uint8Array(PIXELS * rows);
+  const shaded = new Uint8Array(across * rows);
   let foot: Uint8Array | null = null;
   if (shadow) {
     foot = new Uint8Array(NX * NY);
@@ -803,8 +854,8 @@ export function renderCells(cells: Uint8Array, base: string, facing: Facing, tin
   };
 
   for (let py = 0; py < rows; py++) {
-    for (let px = 0; px < PIXELS; px++) {
-      const u = px + 0.5 - PIXELS / 2;
+    for (let px = 0; px < across; px++) {
+      const u = (px + 0.5 - across / 2) / broad;
       const v = GROUND_ROW + headroom - py;
       // Ray from far in front of the model, heading into the scene (world
       // space), rotated into the model's own frame.
@@ -823,7 +874,7 @@ export function renderCells(cells: Uint8Array, base: string, facing: Facing, tin
           const s = -o[2] / d[2];
           const gx = o[0] + d[0] * s;
           const gy = o[1] + d[1] * s;
-          if (under(gx, gy) && under(gx - 1, gy) && under(gx + 1, gy) && under(gx, gy - 1) && under(gx, gy + 1)) shaded[py * PIXELS + px] = 1;
+          if (under(gx, gy) && under(gx - 1, gy) && under(gx + 1, gy) && under(gx, gy - 1) && under(gx, gy + 1)) shaded[py * across + px] = 1;
         }
         continue;
       }
@@ -838,16 +889,16 @@ export function renderCells(cells: Uint8Array, base: string, facing: Facing, tin
       // behind, and the creases kept in shade.
       const sheen = METAL.has(mat) ? 0.3 * Math.pow(lambert, 9) : 0.12 * Math.pow(lambert, 10);
       const intensity = 0.35 + 0.8 * lambert + sheen + 0.16 * rim * rim * (1 - lambert) - Math.max(0, occ - 0.52) * 0.9;
-      color[py * PIXELS + px] = colorOf(palette, mat, intensity);
-      depth[py * PIXELS + px] = hit.t;
+      color[py * across + px] = colorOf(palette, mat, intensity);
+      depth[py * across + px] = hit.t;
     }
   }
 
-  const at = (x: number, y: number): number => (x < 0 || y < 0 || x >= PIXELS || y >= rows ? -1 : y * PIXELS + x);
+  const at = (x: number, y: number): number => (x < 0 || y < 0 || x >= across || y >= rows ? -1 : y * across + x);
   const finalColor = [...color];
   for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < PIXELS; x++) {
-      const i = y * PIXELS + x;
+    for (let x = 0; x < across; x++) {
+      const i = y * across + x;
       const neighbors = [at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1)];
       const c = color[i];
       if (!c) {
@@ -863,12 +914,12 @@ export function renderCells(cells: Uint8Array, base: string, facing: Facing, tin
   }
 
   const canvas = document.createElement('canvas');
-  canvas.width = PIXELS;
+  canvas.width = across;
   canvas.height = rows;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const image = ctx.createImageData(PIXELS, rows);
-    for (let i = 0; i < PIXELS * rows; i++) {
+    const image = ctx.createImageData(across, rows);
+    for (let i = 0; i < across * rows; i++) {
       const c = finalColor[i];
       if (!c) {
         if (shaded[i]) image.data[i * 4 + 3] = 96;

@@ -4,7 +4,7 @@ import { SKILLS, sizeOf, type Area, type Family, type Species } from './data';
 import { isBigBout } from './Arena';
 import { boonAt } from './Outing';
 import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, healFull, maxLevel, skillsOf, speciesOf } from './Monster';
-import { bulk, getSprite, warm } from '../engine/Sprite';
+import { bulk, extent, getSprite, warm } from '../engine/Sprite';
 import { hideMessage, menu, say, type MenuItem } from './Ui';
 import { kindOf, music, play as playSound, prepareCries, sfx } from './Sfx';
 
@@ -17,9 +17,17 @@ function sizeFix(sp: { model: string; rank: number }): number {
   return Math.max(0.72, Math.min(1.3, Math.pow(BULK_BY_RANK[Math.max(1, Math.min(5, sp.rank))] / a, 0.4)));
 }
 
-// How much bigger a 大 and a 特大 stand (a boss is big as it is), and how much nearer (lower on the screen).
-const FOE_LOOK = [1, 1, 1.45, 2];
-const BOSS_LOOK = [1, 1, 1.35, 1.65];
+// A 大 or 特大 against you takes up the width of its places. A long one is seen from its side, one that is best known by
+// its face half turned; the rest are broad enough (or spread their wings) seen from the front. By species (a variant stands as its original does).
+const SIDEWAYS = new Set(['kirinbo', 'ushimoo', 'zoumaru', 'kabadon', 'yoroisai', 'manmon', 'tenrou', 'washijishi', 'sayamame', 'arinohaha', 'uparupa', 'azarashin', 'manbou',
+  'shiirakan', 'ookujira', 'kimera', 'mitsunoryu', 'stegoryu', 'yoroiryu', 'kameryu', 'hokakeryu', 'umitokage', 'hyouryu', 'honeryu', 'haryuu', 'moriryu',
+  'kodairyu', 'tirano', 'kazanryu', 'hoshiryu']);
+const HALF_TURNED = new Set(['oomukade', 'taiyou', 'umihebi', 'shachiou', 'kubinagaryu', 'mitsukubi', 'yuureisen', 'sufin', 'ryuunoko']);
+// How wide a 大 and a 特大 should be (two and three places of 220), how tall they may get (between the windows above and
+// below), and how many times as broad as it is one may be drawn to get there, by the way it stands.
+const BIG_WIDTH = [0, 0, 430, 650];
+const BIG_HEIGHT = [0, 0, 205, 250];
+const BROADEST = { side: 1.6, half: 1.5, front: 1.45 };
 const sizeNo = (b: Battler): number => sizeOf(speciesOf(b.data));
 
 const EL_COLOR: Record<string, string> = { fire: '#ff7030', ice: '#a0e0ff', bolt: '#fff060', wind: '#90f0b8', earth: '#c89858', dark: '#9050d8', heal: '#fff0c0' };
@@ -130,7 +138,8 @@ export class BattleScene {
       this.shownHp.set(b, b.data.hp);
       if (b.data.hp <= 0) this.gone.add(b);
       const sp = speciesOf(b.data);
-      warm(sp.model, sp.color, b.side === 'ally' ? { dx: 0, dy: -1 } : { dx: 0, dy: 1 }, sp.tints, sp.variant);
+      // (an ally is seen in its box, from the front)
+      warm(sp.model, sp.color, b.side === 'ally' ? { dx: 0, dy: 1 } : this.stance(b), sp.tints, sp.variant, b.side === 'enemy' ? this.build(b).broad : 0);
     }
     prepareCries([...this.battle.allies, ...this.battle.enemies].map((b) => speciesOf(b.data).model));
     music(bout ? 'arena' : boss && area ? `boss:${area.id}` : 'battle');
@@ -151,20 +160,45 @@ export class BattleScene {
 
   // --- layout ---------------------------------------------------------------------------
 
-  private enemyPos(b: Battler, W: number): { x: number; y: number; scale: number } {
+  // Which way a wild one stands: toward you, or, a long and big one, sideways: looking to the
+  // right, as the window of commands lies on the left.
+  private stance(b: Battler): { dx: number; dy: number } {
+    const { id, parent } = speciesOf(b.data);
+    const kind = parent ?? id;
+    if (sizeNo(b) < 2 || !(SIDEWAYS.has(kind) || HALF_TURNED.has(kind))) return { dx: 0, dy: 1 };
+    return { dx: 1, dy: SIDEWAYS.has(kind) ? 0 : 1 };
+  }
+
+  // How large a big one is drawn (0: as a plain one).
+  private build(b: Battler): { scale: number; broad: number } {
+    const z = sizeNo(b);
+    if (z < 2) return { scale: 0, broad: 0 };
+    const at = this.stance(b);
+    const { w, h } = extent(speciesOf(b.data).model, at);
+    const scale = Math.min(9, BIG_HEIGHT[z] / h, BIG_WIDTH[z] / w);
+    const most = BROADEST[at.dy === 0 ? 'side' : at.dx ? 'half' : 'front'];
+    return { scale, broad: Math.round(Math.max(1, Math.min(most, BIG_WIDTH[z] / (w * scale))) * 20) / 20 };
+  }
+
+  private enemyX(b: Battler, W: number): number {
     const n = this.battle.enemies.length;
-    const sp = speciesOf(b.data);
-    const z = sizeOf(sp);
+    const z = sizeNo(b);
     const lead = this.battle.boss && b.index === 0;
-    const scale = (lead ? 3.2 * BOSS_LOOK[z] : 2.2 * FOE_LOOK[z]) * (z > 1 ? Math.max(0.95, sizeFix(sp)) : sizeFix(sp));
     // Side by side, each with room for its size.
     const places = this.battle.enemies.reduce((k, e) => k + sizeNo(e), 0);
     const spread = Math.min(220, (W - 160) / Math.max(1, places - 1));
     const before = this.battle.enemies.slice(0, b.index).reduce((k, e) => k + sizeNo(e), 0);
-    let x = W / 2 + (before + (z - 1) / 2 - (places - 1) / 2) * spread;
-    if (this.battle.boss && n === 2 && places > 2) x = W / 2 + (lead ? 70 : -210);
-    else if (this.battle.boss && n > 1) x = b.index === 0 ? W / 2 : W / 2 + (b.index === 1 ? -1 : 1) * 230;
-    return { x, y: 330 + (z - 1) * 7, scale };
+    if (this.battle.boss && n === 2 && places > 2) return W / 2 + (lead ? 75 : -265);
+    if (this.battle.boss && n > 1) return b.index === 0 ? W / 2 : W / 2 + (b.index === 1 ? -1 : 1) * 230;
+    return W / 2 + (before + (z - 1) / 2 - (places - 1) / 2) * spread;
+  }
+
+  private enemyPos(b: Battler, W: number): { x: number; y: number; scale: number } {
+    const sp = speciesOf(b.data);
+    const z = sizeOf(sp);
+    const lead = this.battle.boss && b.index === 0;
+    const scale = z > 1 ? this.build(b).scale : (lead ? 3.2 : 2.2) * sizeFix(sp);
+    return { x: this.enemyX(b, W), y: [0, 330, 350, 366][z], scale };
   }
 
   private allyPos(b: Battler, W: number, H: number): { x: number; y: number; scale: number } {
@@ -278,11 +312,14 @@ export class BattleScene {
   private drawBattler(ctx: CanvasRenderingContext2D, b: Battler, time: number, W: number, H: number): void {
     if (this.gone.has(b) && !this.koAt.has(b)) return;
     const sp = speciesOf(b.data);
-    const facing = b.side === 'ally' ? { dx: 0, dy: -1 } : { dx: 0, dy: 1 };
+    const facing = b.side === 'ally' ? { dx: 0, dy: -1 } : this.stance(b);
+    const broad = b.side === 'enemy' ? this.build(b).broad : 0;
+    const plain = broad ? extent(sp.model, facing) : null;
+    const ext = plain && { w: plain.w * broad, h: plain.h, off: plain.off * broad };
     const at = this.attackAt.get(b);
     const atkP = at !== undefined ? (time - at) / 450 : 2;
     const motion = atkP < 1 ? { kind: 'attack' as const, progress: Math.max(0, atkP) } : { kind: 'idle' as const, time: time * (b.sleep > 0 ? 0.3 : 1), phase: b.index * 0.27 + (b.side === 'ally' ? 0.5 : 0) };
-    const spr = getSprite(sp.model, sp.color, facing, motion, sp.tints, sp.variant);
+    const spr = getSprite(sp.model, sp.color, facing, motion, sp.tints, sp.variant, broad);
     if (!spr) return;
     const pos = this.posOf(b, W, H);
     let { x, y, scale } = pos;
@@ -303,7 +340,7 @@ export class BattleScene {
       if (e < 0) return;
       const foot = y + 6 * scale;
       const tall = spr.height * scale;
-      this.entryFx(b, entry, e, time, x, foot, spr.width * scale, tall);
+      this.entryFx(b, entry, e, time, x, foot, (ext ? Math.max(48, ext.w + 6) : spr.width) * scale, tall);
       if (entry === 'fly') {
         dy -= (1 - e) * (1 - e) * 260;
         dx += Math.sin(e * Math.PI * 2) * 18 * (1 - e);
@@ -414,7 +451,7 @@ export class BattleScene {
         if (k < 0.18) white = Math.floor(k * 40) % 2 ? 1 : 0;
         else {
           const f = (k - 0.18) / 0.82;
-          tilt = f * 0.5 * (b.index % 2 ? -1 : 1);
+          tilt = f * (broad ? 0.08 : 0.5) * (b.index % 2 ? -1 : 1);
           squash = 1 - f * 0.92;
           alpha *= 1 - f * 0.6;
         }
@@ -427,7 +464,7 @@ export class BattleScene {
       if (k >= 1) this.riseAt.delete(b);
       else {
         const f = 1 - Math.pow(clamp01((k - 0.25) / 0.55), 2) * (3 - 2 * clamp01((k - 0.25) / 0.55));
-        tilt = f * 0.5 * (b.index % 2 ? -1 : 1);
+        tilt = f * (broad ? 0.08 : 0.5) * (b.index % 2 ? -1 : 1);
         squash = 1 - f * 0.92;
         if (k > 0.8) squash = 1 + Math.sin(((k - 0.8) / 0.2) * Math.PI) * 0.08;
         else if (k < 0.3) dx += Math.sin(time / 20) * 4;
@@ -460,7 +497,7 @@ export class BattleScene {
     if (b.side === 'enemy' && sizeNo(b) > 1 && alpha > 0.5) {
       ctx.fillStyle = 'rgba(0,0,0,0.25)';
       ctx.beginPath();
-      ctx.ellipse(x + dx, y + 2, 17 * scale * Math.min(1.1, sx), 4 * scale, 0, 0, Math.PI * 2);
+      ctx.ellipse(x + dx, y + 2, (ext ? ext.w * 0.42 : 17) * scale * Math.min(1.1, sx), 4 * scale, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.save();
@@ -477,11 +514,11 @@ export class BattleScene {
     if (white) filters.push('brightness(0) invert(1)');
     else if (dark > 0) filters.push(`brightness(${(1 - dark).toFixed(2)})`);
     if (filters.length) ctx.filter = filters.join(' ');
-    ctx.drawImage(!filters.length && b.poison && b.data.hp > 0 ? sickly(spr) : spr, -w / 2, -h, w, h);
+    ctx.drawImage(!filters.length && b.poison && b.data.hp > 0 ? sickly(spr) : spr, -w / 2 - (ext ? ext.off * scale * sx : 0), -h, w, h);
     ctx.restore();
     if (this.highlight === b) {
       ctx.fillStyle = '#fff';
-      const ty = footY - h + 18;
+      const ty = footY - (ext ? (ext.h + 8) * scale * squash : h) + 18;
       const bob = Math.sin(time / 120) * 4;
       ctx.beginPath();
       ctx.moveTo(x - 10, ty - 14 + bob);
@@ -495,7 +532,7 @@ export class BattleScene {
       for (let i = 0; i < 3; i++) {
         const p = ((time / 900 + i / 3) % 1);
         ctx.globalAlpha = 1 - p;
-        ctx.fillText('z', x + w / 4 + p * 20, footY - h * 0.7 - p * 40);
+        ctx.fillText('z', x + (ext ? ext.w * scale * 0.4 : w / 4) + p * 20, footY - (ext ? ext.h * scale : h * 0.7) - p * 40);
       }
       ctx.globalAlpha = 1;
     }
@@ -732,7 +769,8 @@ export class BattleScene {
       }
     }
     const p = this.posOf(b, canvas.width, canvas.height);
-    return { x: p.x, y: p.y - 30 * p.scale };
+    const big = b.side === 'enemy' && sizeNo(b) > 1;
+    return { x: p.x, y: p.y - (big ? extent(speciesOf(b.data).model, this.stance(b)).h / 2 : 30) * p.scale };
   }
 
   private boxes = new Map<Battler, { el: HTMLDivElement; info: HTMLDivElement; port: HTMLCanvasElement; spr?: HTMLCanvasElement | null; falling?: number; white?: boolean }>();
