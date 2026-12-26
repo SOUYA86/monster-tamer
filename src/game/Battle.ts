@@ -1,4 +1,4 @@
-import { ELEMENT_NAME, SKILLS, STATUS_NAME, TRAITS, resistOf, type Element, type Skill, type Stats, type StatusId } from './data';
+import { ELEMENT_NAME, SKILLS, STATUS_NAME, TRAITS, resistOf, sizeOf, type Element, type Skill, type Stats, type StatusId } from './data';
 import { type MonsterData, skillsOf, speciesOf, statsOf, traitsOf } from './Monster';
 import { ITEMS } from './items';
 import { planAllies } from './Tactics';
@@ -941,8 +941,9 @@ export class Battle {
       const r = speciesOf(e.data).rank;
       // (what a level asks for climbs faster than this would: the deeper lands' monsters give more besides)
       const deep = 1 + Math.min(DEEP_EXP, Math.max(0, e.data.level - 3) / 8);
-      exp += Math.floor((6 + e.data.level * 5) * (0.6 + r * 0.4) * (this.boss ? 2 : this.spar ? deep * 1.5 : deep));
-      gold += Math.floor((3 + e.data.level * 2) * (0.5 + r * 0.5));
+      const size = sizeOf(speciesOf(e.data)); // (a big one is worth as many as its places)
+      exp += Math.floor(size * (6 + e.data.level * 5) * (0.6 + r * 0.4) * (this.boss ? 2 : this.spar ? deep * 1.5 : deep));
+      gold += Math.floor(size * (3 + e.data.level * 2) * (0.5 + r * 0.5));
     }
     const any = (id: string) => this.allies.some((b) => b.traits.has(id));
     gold = Math.floor(gold * this.boon.gold * (any('houjou') ? 2 : any('greed2') ? 1.5 : any('greed') ? 1.2 : 1));

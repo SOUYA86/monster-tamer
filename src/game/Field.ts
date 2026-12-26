@@ -1,4 +1,4 @@
-import { AREAS, SPECIES_BY_ID, type Area, floorLevels, tierOf } from './data';
+import { AREAS, SPECIES_BY_ID, type Area, fitting, floorLevels, sizeOf, tierOf } from './data';
 import { getSprite, hasLegs } from '../engine/Sprite';
 import { speciesOf } from './Monster';
 import type { Folk, GameState, Loot } from './State';
@@ -26,6 +26,7 @@ export interface FieldObj {
   color?: string;
   tints?: Record<string, string>;
   fx?: string; // a variant's marks (its form's id)
+  size?: number; // of the boss (sizeOf)
   area?: string;
   label?: string;
   loot?: Loot;
@@ -278,11 +279,12 @@ function tamerTeam(area: Area, floor: number): NonNullable<Folk['team']> {
   const plus = tier < 3 ? -4 : Math.min(area.hard ? tier * 2 + 2 : 99, (tier - 2) * 5);
   const pool = area.encounters.map(([id, w]) => [id, w * SPECIES_BY_ID[id].rank] as const);
   const total = pool.reduce((n, [, w]) => n + w, 0);
-  return [0, 1, 2].map((i) => {
+  const team = [0, 1, 2].map((i): [string, number, number] => {
     let x = Math.random() * total;
     const id = (pool.find(([, w]) => (x -= w) <= 0) ?? pool[0])[0];
     return [id, hi + (i === 0 ? 1 : 0), plus];
   });
+  return fitting(team, 3, ([id]) => sizeOf(SPECIES_BY_ID[id]));
 }
 
 const LOOKS = [['adventurer', '#3a8a6a', 'カイ'], ['rival', '#a04a4a', 'ミオ'], ['adventurer', '#8a5ab0', 'ゲン'], ['rival', '#4a70b0', 'ナギ'], ['adventurer', '#b08030', 'トウカ'], ['rival', '#5a8a40', 'ソラ']] as const;
@@ -339,7 +341,7 @@ export function areaMap(area: Area, st: Pick<GameState, 'cleared' | 'loot' | 'jo
     objs.push({ kind: 'spring', ...SPRING, label: 'いやしの泉' });
     if (bossThere(area, st)) {
       const sp = speciesOf({ species: area.boss.species });
-      objs.push({ kind: 'boss', ...THRONE, model: sp.model, color: sp.color, tints: sp.tints, fx: sp.variant, label: area.boss.name, area: area.id });
+      objs.push({ kind: 'boss', ...THRONE, model: sp.model, color: sp.color, tints: sp.tints, fx: sp.variant, size: sizeOf(sp), label: area.boss.name, area: area.id });
     } else openWayHome(p.tiles);
   }
   if (st.loot?.area === area.id) for (const l of st.loot.floors[floor] ?? []) objs.push({ kind: 'item', x: l.x, y: l.y, loot: l });
@@ -1183,15 +1185,19 @@ export function walkerPos(w: Walker): { x: number; y: number } {
 
 // A figure on the map with its shadow. `stride` (how far it has walked, in strides of two tiles) drives its legs while it
 // moves, so its feet keep pace with the ground; one with no legs hops along instead.
-export function drawFigure(ctx: CanvasRenderingContext2D, model: string, color: string, facing: Facing, px: number, py: number, time: number, moving: boolean, tints?: Record<string, string>, fx?: string, stride = 0): void {
+// How much bigger the 大 and 特大 are drawn on the map and in town.
+export const FIELD_LOOK = [1, 1, 1.35, 1.75];
+export function drawFigure(ctx: CanvasRenderingContext2D, model: string, color: string, facing: Facing, px: number, py: number, time: number, moving: boolean, tints?: Record<string, string>, fx?: string, stride = 0, size = 1): void {
   const spr = getSprite(model, color, facing, moving ? { kind: 'walk', phase: stride } : { kind: 'idle', time }, tints, fx);
   if (!spr) return;
   const hop = moving && !hasLegs(model) ? Math.abs(Math.sin(stride * Math.PI * 2)) * 5 : 0;
   ctx.fillStyle = 'rgba(0,0,0,0.22)';
   ctx.beginPath();
-  ctx.ellipse(px + TILE / 2, py + TILE - 3, 15 - hop, 5, 0, 0, Math.PI * 2);
+  const k = FIELD_LOOK[size];
+  ctx.ellipse(px + TILE / 2, py + TILE - 3, 15 * k - hop, 5 * k, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.drawImage(spr, px, Math.round(py + TILE - spr.height + 6 - hop));
+  if (size === 1) ctx.drawImage(spr, px, Math.round(py + TILE - spr.height + 6 - hop));
+  else ctx.drawImage(spr, Math.round(px + TILE / 2 - (spr.width * k) / 2), Math.round(py + TILE - (spr.height - 6) * k - hop), spr.width * k, spr.height * k);
 }
 
 export function isSolid(map: FieldMap, x: number, y: number): boolean {

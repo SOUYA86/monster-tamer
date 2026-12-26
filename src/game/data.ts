@@ -520,7 +520,7 @@ export interface Species {
   resist?: Element;
   desc: string;
   stem?: string; // the short form of the name that variants are named from
-  scale?: number; // drawn this much bigger (or smaller) in battle
+  size?: number; // 1 ordinary (unless said), 2 大, 3 特大: how many of the party's three places it takes (sizeOf)
   parent?: string; // for a variant: the species it is a form of
   variant?: VariantId;
   // The rare ones: born only of the one recipe there is for them, never met, never the plain outcome of a breeding.
@@ -618,7 +618,7 @@ const BASE_SPECIES: Species[] = [
   { id: 'shinobi', name: 'シノビカゲ', family: 'fiend', rank: 2, model: 'stalker', color: '#505868', base: s(17, 6, 13, 8, 19, 9), skills: [[1, 'bite'], [8, 'venom'], [16, 'sweep']], desc: '音もなく 忍びよる 影の者。' },
   { id: 'ryuunoko', name: 'リュウノコ', family: 'dragon', rank: 2, model: 'wyrmling', color: '#6aa050', base: s(22, 6, 13, 12, 10, 9), skills: [[1, 'bite'], [8, 'ember'], [16, 'rush']], weak: 'ice', desc: 'まだ 小さな 竜の子ども。' },
   { id: 'tsuchinoko', name: 'ツチノコ', family: 'beast', rank: 3, model: 'snake', color: '#8a6a40', base: s(24, 6, 15, 12, 13, 9), skills: [[1, 'bite'], [9, 'venom'], [17, 'rush']], desc: 'めったに 見られない まぼろしの蛇。' },
-  { id: 'mizuchi', name: 'ミズチ', family: 'dragon', rank: 3, model: 'seaserpent', color: '#40a8a0', scale: 0.85, base: s(26, 10, 15, 13, 13, 13), skills: [[1, 'icicle'], [9, 'bite'], [17, 'tide']], resist: 'ice', weak: 'bolt', desc: '川に すむ 竜の なかま。' },
+  { id: 'mizuchi', name: 'ミズチ', family: 'dragon', rank: 3, model: 'seaserpent', color: '#40a8a0', base: s(26, 10, 15, 13, 13, 13), skills: [[1, 'icicle'], [9, 'bite'], [17, 'tide']], resist: 'ice', weak: 'bolt', desc: '川に すむ 竜の なかま。' },
   { id: 'hitorikabuto', name: 'ヒトリカブト', stem: 'カブト', family: 'spirit', rank: 3, model: 'knighthead', color: '#5a6070', base: s(22, 10, 15, 17, 11, 12), skills: [[1, 'bite'], [9, 'harden'], [17, 'blizzard']], weak: 'heal', desc: '主を さがして さまよう 兜の霊。' },
   { id: 'hibashira', name: 'ヒバシラ', family: 'material', rank: 3, model: 'throneward', color: '#8a8a90', base: s(30, 12, 10, 20, 5, 15), skills: [[1, 'ember'], [9, 'guard'], [17, 'blaze']], resist: 'fire', desc: '冷たい炎を やどす 石の柱。' },
   { id: 'kagefutaba', name: 'カゲフタバ', family: 'fiend', rank: 3, model: 'rival', color: '#3a3a5a', base: s(21, 6, 16, 10, 18, 9), skills: [[1, 'venom'], [9, 'sweep'], [17, 'drain']], desc: '二本の短剣を あやつる 影の剣士。' },
@@ -1009,7 +1009,6 @@ interface VariantDef {
   strong?: string; // replaces the second skill for forms of rank 5
   weak?: Element;
   resist?: Element;
-  scale?: number;
   flavor: string;
 }
 
@@ -1021,7 +1020,7 @@ export const VARIANTS: VariantDef[] = [
   { id: 'yami', prefix: 'ヤミ', label: '闇', color: '#3a2a5a', mixK: 0.65, mult: { atk: 1.08, wis: 1.08 }, skills: ['drain', 'lullaby'], sig: 'tamakui', strong: 'inferno', weak: 'heal', flavor: '闇に そまり 夜に 力を ます。' },
   { id: 'kira', prefix: 'キラ', label: '光', color: '#fff3b0', mixK: 0.62, mult: { mp: 1.2, wis: 1.1 }, skills: ['holy', 'mendall'], sig: 'yomigaeri', resist: 'heal', flavor: '聖なる光を まとっている。' },
   { id: 'tetsu', prefix: 'テツ', label: '鋼', color: '#a0a8b4', mixK: 0.7, mult: { hp: 1.1, def: 1.4, agi: 0.75 }, skills: ['harden', 'quake'], sig: 'kouhekida', weak: 'bolt', flavor: '鋼のように かたい 体を もつ。' },
-  { id: 'deka', prefix: 'デカ', label: '巨', color: '#201c18', mixK: 0.22, mult: { hp: 1.45, atk: 1.2, agi: 0.8 }, skills: ['rush', 'warcry'], sig: 'fumitsubu', scale: 1.35, flavor: 'ふつうの 何倍も 大きく 育った。' },
+  { id: 'deka', prefix: 'デカ', label: '巨', color: '#201c18', mixK: 0.22, mult: { agi: 0.8 }, skills: ['rush', 'warcry'], sig: 'fumitsubu', flavor: 'ふつうの 何倍も 大きく 育った。' },
   { id: 'kaze', prefix: 'カゼ', label: '風', color: '#8ff0c0', mixK: 0.6, mult: { agi: 1.3, def: 0.9 }, skills: ['sweep', 'guard'], sig: 'shippuu', flavor: '風に のって 野山を かける。' },
 ];
 export const VARIANT_BY_ID = Object.fromEntries(VARIANTS.map((v) => [v.id, v])) as Record<VariantId, VariantDef>;
@@ -1083,11 +1082,34 @@ function makeVariant(b: Species, v: VariantDef): Species {
     skills,
     weak: v.resist ? v.weak : v.weak ?? b.weak,
     resist: v.resist ?? b.resist,
-    scale: (b.scale ?? 1) * (v.scale ?? 1),
+    size: Math.min(3, sizeOf(b) + (v.id === 'deka' ? 1 : 0)), // (a デカ is one size up)
     desc: `${b.name}の 変種。${v.flavor}`,
     parent: b.id,
     variant: v.id,
   };
+}
+
+// --- size ---------------------------------------------------------------------------------------
+// The big ones take two of the party's three places, the huge ones all three, and are as strong as that many: what each
+// size does to the stats (measured in battles against three ordinary ones), and room for four more skills and traits a size.
+const HUGE = 'sennenju tenkuujou kazanryu kodairyu mugen ookujira umibouzu kyojinzou gashadokuro yuureisen hitotsuoni umihebi'.split(' ');
+const BIG = [
+  'tenrou fushichou taiyou wadatsumi ouryu tenryu tirano hoshiryu', // ★5
+  'gamaou yoroisai munetataki manmon raichou washijishi yokozuna morinonushi oohanabira oomukade arinohaha shachiou ikkakun', // ★4
+  'youganjin tsumiking toudai gyuuma kimera sufin lampmajin hyouryu mitsukubi honeryu haryuu moriryu tsukiryu',
+  'zoumaru kabadon kokeiwao manbou yoroiryu kameryu tsuchiryu kubinagaryu tsubasaryu hokakeryu umitokage hashinoshita', // ★3
+  'kirinbo stegoryu mitsunoryu nurikabe', // ★2
+].join(' ').split(' ');
+for (const b of BASE_SPECIES) if (HUGE.includes(b.id)) b.size = 3; else if (BIG.includes(b.id)) b.size = 2;
+export const SIZE_NAME = ['', '通常', '大', '特大'];
+export const SIZE_MULT: Array<Partial<Stats>> = [{}, {}, { hp: 2, mp: 1.5, atk: 1.5, def: 1.15, wis: 1.5 }, { hp: 3, mp: 2, atk: 2, def: 1.3, wis: 2 }];
+export function sizeOf(sp: Species): number {
+  return sp.size ?? 1;
+}
+// A line-up that fits in so many places: each in turn that still fits.
+export function fitting<T>(list: T[], places: number, size: (x: T) => number): T[] {
+  let left = places;
+  return list.filter((x) => (size(x) <= left ? ((left -= size(x)), true) : false));
 }
 
 // The book's order: by family, then by rank (the order they are listed in otherwise).
@@ -1672,7 +1694,8 @@ export const SECRETS: Record<string, Secret> = {
 // A monster carries eight skills and traits at most. Each one is learned once the monster reaches its level,
 // or sooner (from level 2) once one of its stats reaches the amount set for it. The stronger the skill, the later
 // its level and the more of the stat it asks for (TIER_NEED).
-export const KIT_MAX = 8;
+export const KIT_MAX = 8; // (an ordinary one's; four more for each size: kitMax)
+export const kitMax = (sp: Species): number => KIT_MAX + 4 * (sizeOf(sp) - 1);
 export const LEARN_MIN_LEVEL = 2;
 export type StatKey = keyof Stats;
 export const STAT_NAME: Record<StatKey, string> = { hp: 'さいだいHP', mp: 'さいだいMP', atk: 'こうげき', def: 'しゅび', agi: 'すばやさ', wis: 'かしこさ' };
@@ -1982,6 +2005,22 @@ function dealSets(): void {
     const b = sp.base;
     if (set.length >= KIT_MAX || b.def < 1.25 * Math.max(b.atk, b.agi, b.wis)) continue;
     set.push('kabau');
+    set.splice(1, set.length, ...set.slice(1).sort((a, b) => LEARN[a].lv - LEARN[b].lv));
+  }
+  // The big ones have room for more, and learn four more by themselves for each size: skills and traits by turns.
+  for (const sp of [...SPECIES].filter((x) => sizeOf(x) > 1).sort((a, b) => b.rank - a.rank || hashStr(a.id) - hashStr(b.id))) {
+    const p = profileOf(sp);
+    const set = setCache.get(sp.id)!;
+    for (let i = 0; i < 4 * (sizeOf(sp) - 1); i++) {
+      const skill = i % 2 === 0;
+      const slots = (skill ? SKILL_SLOTS : TRAIT_SLOTS)[sp.rank];
+      const tier = slots[(slots.length - 1 - (i >> 1) % slots.length)];
+      const skills = set.filter((id) => SKILLS[id]);
+      const cands = (skill ? skillIds : traitIds).filter((id) => LEARN[id].tier === Math.min(3, tier) && !set.includes(id) &&
+        !(SKILLS[id]?.kind === 'status' && skills.some((g) => SKILLS[g].kind === 'status')) && (sp.rank >= 5 || !soleWays([...set, id])));
+      const id = pick(sp, cands, (x) => (skill ? skillFit(p, SKILLS[x]) : traitFit(sp, p, TRAITS[x], skills)), ':z' + i);
+      if (id) set.push(id);
+    }
     set.splice(1, set.length, ...set.slice(1).sort((a, b) => LEARN[a].lv - LEARN[b].lv));
   }
 }

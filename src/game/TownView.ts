@@ -1,5 +1,5 @@
 import { getSprite } from '../engine/Sprite';
-import type { Area } from './data';
+import { sizeOf, type Area } from './data';
 import { type FieldMap, TILE, drawFigure, drawGate, drawTall } from './Field';
 import { type MonsterData, speciesOf } from './Monster';
 import { menuSound } from './Sfx';
@@ -216,14 +216,14 @@ export class TownView {
       else if (this.cur.id === 'ranch') {
         ranch.slice(0, 4).forEach((m, i) => {
           const sp = speciesOf(m);
-          drawFigure(ctx, sp.model, sp.color, { dx: i % 2 ? 1 : -1, dy: 1 }, mid + 146 + i * 46, y - 6 + (i % 2) * 5, time + i * 430, false, sp.tints, sp.variant);
+          drawFigure(ctx, sp.model, sp.color, { dx: i % 2 ? 1 : -1, dy: 1 }, mid + 146 + i * 46, y - 6 + (i % 2) * 5, time + i * 430, false, sp.tints, sp.variant, 0, sizeOf(sp));
         });
         paintFence(ctx, mid + 142, SCENE_H - 4, 200);
       }
     }
     party.forEach((m, i) => {
       const sp = speciesOf(m);
-      drawFigure(ctx, sp.model, sp.color, { dx: 1, dy: 1 }, mid - 130 - i * 62, y, time + 300 * (i + 1), false, sp.tints, sp.variant);
+      drawFigure(ctx, sp.model, sp.color, { dx: 1, dy: 1 }, mid - 130 - i * 62, y, time + 300 * (i + 1), false, sp.tints, sp.variant, 0, sizeOf(sp));
     });
     drawFigure(ctx, 'traveler', '#3a6ab0', { dx: 1, dy: 1 }, mid - 62, y, time, false);
   }

@@ -1,6 +1,6 @@
 // The monster list page (tools/dex.html): built from the game's own data and voxel models.
 // Bundled by tools/build-dex.mjs into one inline script; not part of the game.
-import { AREAS, ELEMENT_NAME, FAMILY_NAME, FAMILY_RECIPES, SECRETS, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, needOf, TRAITS, TRAIT_EVOLVE, VARIANTS, KIT_MAX, LEARN, STAT_NAME as LSTAT, resistOf, speciesSet, type Element, type Family, type Species } from '../src/game/data';
+import { AREAS, ELEMENT_NAME, FAMILY_NAME, FAMILY_RECIPES, SECRETS, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, needOf, TRAITS, TRAIT_EVOLVE, VARIANTS, SIZE_MULT, SIZE_NAME, kitMax, sizeOf, LEARN, STAT_NAME as LSTAT, resistOf, speciesSet, type Element, type Family, type Species } from '../src/game/data';
 import { getSprite } from '../src/engine/Sprite';
 
 const EL: Record<Element, string> = ELEMENT_NAME;
@@ -10,7 +10,8 @@ const VAR = Object.fromEntries(VARIANTS.map((v) => [v.id, v]));
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const no = new Map(SPECIES.map((sp, i) => [sp.id, i + 1]));
-const max = Object.fromEntries(STAT_KEYS.map((k) => [k, Math.max(...SPECIES.map((s) => s.base[k]))])) as Record<(typeof STAT_KEYS)[number], number>;
+const stat = (sp: Species, k: (typeof STAT_KEYS)[number]) => Math.floor(sp.base[k] * (SIZE_MULT[sizeOf(sp)][k] ?? 1));
+const max = Object.fromEntries(STAT_KEYS.map((k) => [k, Math.max(...SPECIES.map((s) => stat(s, k)))])) as Record<(typeof STAT_KEYS)[number], number>;
 
 // Where each species is met.
 const where = new Map<string, string[]>();
@@ -44,6 +45,7 @@ const elems = (sp: Species) => {
 };
 const stars = (r: number) => '★'.repeat(r) + '<i>' + '★'.repeat(5 - r) + '</i>';
 const light = (hex: string) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) > 110; };
+const sizeTag = (sp: Species) => (sizeOf(sp) > 1 ? ` <span class="vt" style="--vc:#a04a28;color:#fff">${SIZE_NAME[sizeOf(sp)]}</span>` : '');
 const tag = (sp: Species) => (sp.variant ? `<span class="vt" style="--vc:${VAR[sp.variant].color};color:${light(VAR[sp.variant].color) ? '#000' : '#fff'}">${VAR[sp.variant].label}</span>` : '<span class="vt base">原種</span>');
 
 function paint(c: HTMLCanvasElement, sp: Species): void {
@@ -52,7 +54,7 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
   c.width = s.width;
   c.height = s.height;
   c.getContext('2d')!.drawImage(s, 0, 0);
-  const k = Math.min(1.35, sp.scale ?? 1);
+  const k = [1, 1, 1.2, 1.35][sizeOf(sp)];
   c.style.setProperty('--k', String(k));
 }
 
@@ -83,23 +85,24 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
 
   const render = () => {
     const q = $<HTMLInputElement>('q').value.trim();
-    const f = fam.value, v = vsel.value, r = $<HTMLSelectElement>('rank').value, sort = $<HTMLSelectElement>('sort').value;
+    const f = fam.value, v = vsel.value, r = $<HTMLSelectElement>('rank').value, sort = $<HTMLSelectElement>('sort').value, z = $<HTMLSelectElement>('size').value;
     let list = SPECIES.filter((sp) =>
       (!q || sp.name.includes(q) || (sp.parent && SPECIES_BY_ID[sp.parent].name.includes(q)) || sp.skills.some(([, id]) => SKILLS[id].name.includes(q))) &&
       (!f || sp.family === f) &&
       (!v || (v === 'base' ? !sp.variant : sp.variant === v)) &&
+      (!z || sizeOf(sp) === +z) &&
       (!r || (r === 'rare' ? !!sp.rare : sp.rank === +r)));
-    if (sort !== 'no') list = [...list].sort((a, b) => (sort === 'rank' ? b.rank - a.rank : b.base[sort as 'hp'] - a.base[sort as 'hp']) || no.get(a.id)! - no.get(b.id)!);
+    if (sort !== 'no') list = [...list].sort((a, b) => (sort === 'rank' ? b.rank - a.rank : stat(b, sort as 'hp') - stat(a, sort as 'hp')) || no.get(a.id)! - no.get(b.id)!);
     $('count').textContent = String(list.length);
     grid.innerHTML = list.length
-      ? list.map((sp) => `<button class="card" data-id="${sp.id}"><span class="no">No.${no.get(sp.id)}</span><canvas data-id="${sp.id}"></canvas><b>${esc(sp.name)}</b><span class="st">${stars(sp.rank)}${sp.rare ? ` ${RARE[sp.rare]}` : ''}</span><span class="meta">${famName(sp.family)} ${tag(sp)}</span></button>`).join('')
+      ? list.map((sp) => `<button class="card" data-id="${sp.id}"><span class="no">No.${no.get(sp.id)}</span><canvas data-id="${sp.id}"></canvas><b>${esc(sp.name)}</b><span class="st">${stars(sp.rank)}${sp.rare ? ` ${RARE[sp.rare]}` : ''}</span><span class="meta">${famName(sp.family)} ${tag(sp)}${sizeTag(sp)}</span></button>`).join('')
       : '<p class="empty">条件に あう モンスターは いません。</p>';
     grid.querySelectorAll('canvas').forEach((c) => io.observe(c));
   };
-  for (const id of ['q', 'fam', 'var', 'rank', 'sort']) $(id).addEventListener('input', render);
+  for (const id of ['q', 'fam', 'var', 'rank', 'size', 'sort']) $(id).addEventListener('input', render);
   $('reset').addEventListener('click', () => {
     $<HTMLInputElement>('q').value = '';
-    for (const id of ['fam', 'var', 'rank']) $<HTMLSelectElement>(id).value = '';
+    for (const id of ['fam', 'var', 'rank', 'size']) $<HTMLSelectElement>(id).value = '';
     $<HTMLSelectElement>('sort').value = 'no';
     render();
   });
@@ -117,14 +120,14 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
           <span class="no">No.${no.get(sp.id)}</span>
           <h2>${esc(sp.name)}</h2>
           <p class="st">${stars(sp.rank)}${sp.rare ? ` ${RARE[sp.rare]}` : ''}</p>
-          <p class="meta">${famName(sp.family)} ${tag(sp)} ${elems(sp)}</p>
+          <p class="meta">${famName(sp.family)} ${tag(sp)}${sizeOf(sp) > 1 ? ` <span class="vt" style="--vc:#a04a28;color:#fff">${SIZE_NAME[sizeOf(sp)]}・${sizeOf(sp)}枠</span>` : ''} ${elems(sp)}</p>
         </div>
       </div>
       <p class="desc">${esc(sp.desc)}</p>
       <h3>Lv1の 能力</h3>
-      <div class="bars">${STAT_KEYS.map((k) => `<span>${STAT_NAME[k]}</span><div><i style="width:${(sp.base[k] / max[k]) * 100}%"></i></div><b>${sp.base[k]}</b>`).join('')}</div>
+      <div class="bars">${STAT_KEYS.map((k) => `<span>${STAT_NAME[k]}</span><div><i style="width:${(stat(sp, k) / max[k]) * 100}%"></i></div><b>${stat(sp, k)}</b>`).join('')}</div>
       <h3>おぼえる とくぎ・体質</h3>
-      <p class="hint">レベルか 能力の値の どちらかが とどくと おぼえます（レベル2から）。持てるのは あわせて ${KIT_MAX}つまで。</p>
+      <p class="hint">レベルか 能力の値の どちらかが とどくと おぼえます（レベル2から）。持てるのは あわせて ${kitMax(sp)}つまで。</p>
       <ul class="sk">${speciesSet(sp).map((id, i) => {
         const r = LEARN[id];
         const when = i === 0 ? 'うまれつき' : `Lv${r.lv}`;

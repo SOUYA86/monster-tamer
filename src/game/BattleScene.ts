@@ -1,6 +1,6 @@
 import { Battle, type Action, type Battler, type Hit, type Opening, type Outcome, type Step } from './Battle';
 import { ITEMS, ITEM_ORDER } from './items';
-import { SKILLS, type Area, type Family, type Species } from './data';
+import { SKILLS, sizeOf, type Area, type Family, type Species } from './data';
 import { isBigBout } from './Arena';
 import { boonAt } from './Outing';
 import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, healFull, maxLevel, skillsOf, speciesOf } from './Monster';
@@ -16,6 +16,11 @@ function sizeFix(sp: { model: string; rank: number }): number {
   if (!a) return 1;
   return Math.max(0.72, Math.min(1.3, Math.pow(BULK_BY_RANK[Math.max(1, Math.min(5, sp.rank))] / a, 0.4)));
 }
+
+// How much bigger a 大 and a 特大 stand (a boss is big as it is), and how much nearer (lower on the screen).
+const FOE_LOOK = [1, 1, 1.45, 2];
+const BOSS_LOOK = [1, 1, 1.35, 1.65];
+const sizeNo = (b: Battler): number => sizeOf(speciesOf(b.data));
 
 const EL_COLOR: Record<string, string> = { fire: '#ff7030', ice: '#a0e0ff', bolt: '#fff060', wind: '#90f0b8', earth: '#c89858', dark: '#9050d8', heal: '#fff0c0' };
 
@@ -149,11 +154,17 @@ export class BattleScene {
   private enemyPos(b: Battler, W: number): { x: number; y: number; scale: number } {
     const n = this.battle.enemies.length;
     const sp = speciesOf(b.data);
-    const scale = (this.battle.boss && b.index === 0 ? 3.2 : 2.2) * Math.min(1.5, sp.scale ?? 1) * sizeFix(sp);
-    const spread = Math.min(220, (W - 160) / Math.max(1, n - 1));
-    let x = W / 2 + (b.index - (n - 1) / 2) * spread;
-    if (this.battle.boss && n > 1) x = b.index === 0 ? W / 2 : W / 2 + (b.index === 1 ? -1 : 1) * 230;
-    return { x, y: 330, scale };
+    const z = sizeOf(sp);
+    const lead = this.battle.boss && b.index === 0;
+    const scale = (lead ? 3.2 * BOSS_LOOK[z] : 2.2 * FOE_LOOK[z]) * (z > 1 ? Math.max(0.95, sizeFix(sp)) : sizeFix(sp));
+    // Side by side, each with room for its size.
+    const places = this.battle.enemies.reduce((k, e) => k + sizeNo(e), 0);
+    const spread = Math.min(220, (W - 160) / Math.max(1, places - 1));
+    const before = this.battle.enemies.slice(0, b.index).reduce((k, e) => k + sizeNo(e), 0);
+    let x = W / 2 + (before + (z - 1) / 2 - (places - 1) / 2) * spread;
+    if (this.battle.boss && n === 2 && places > 2) x = W / 2 + (lead ? 70 : -210);
+    else if (this.battle.boss && n > 1) x = b.index === 0 ? W / 2 : W / 2 + (b.index === 1 ? -1 : 1) * 230;
+    return { x, y: 330 + (z - 1) * 7, scale };
   }
 
   private allyPos(b: Battler, W: number, H: number): { x: number; y: number; scale: number } {
@@ -445,6 +456,13 @@ export class BattleScene {
       ctx.lineTo(footX, footY - h * 0.9);
       ctx.stroke();
     }
+    // A big one's own shadow on the ground.
+    if (b.side === 'enemy' && sizeNo(b) > 1 && alpha > 0.5) {
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath();
+      ctx.ellipse(x + dx, y + 2, 17 * scale * Math.min(1.1, sx), 4 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.save();
     if (clipY !== null) {
       ctx.beginPath();
@@ -511,6 +529,12 @@ export class BattleScene {
       }
     };
     const dirt = ['#8a6a40', '#a8845a', '#6a5030'];
+    // A big one shakes the ground as it comes to stand there.
+    if (sizeNo(b) > 1 && entry !== 'thud' && entry !== 'roar' && once('big', 0.8)) {
+      this.shakeAt = time;
+      this.shakeMag = sizeNo(b) > 2 ? 18 : 10;
+      puff(16, dirt, { vy: -80, vx: 220, spread: w, size: 7, life: 650 });
+    }
     if (entry === 'sprout') {
       if (once('dirt', 0)) puff(14, [...dirt, '#70c050'], { vy: -170, vx: 90, g: 420 });
       if (e < 0.8 && Math.random() < 0.3) puff(1, ['#70c050', '#a0e070'], { vy: -90, vx: 40, g: 200, life: 500 });
@@ -529,7 +553,7 @@ export class BattleScene {
     } else if (entry === 'thud') {
       if (once('land', 0.55)) {
         this.shakeAt = time;
-        this.shakeMag = 12;
+        this.shakeMag = 12 + (sizeNo(b) - 1) * 5;
         puff(20, ['#b0a490', '#d8ccb8', '#8a8070'], { vy: -70, vx: 200, spread: w, size: 7, life: 650 });
       }
     } else if (entry === 'smoke') {
@@ -785,7 +809,7 @@ export class BattleScene {
       const low = hp <= 0 ? 'dead' : hp < b.stats.hp / 4 ? 'low' : '';
       const marks = hp <= 0 ? [] : [b.poison && '<span class="pois">毒</span>', b.sleep > 0 && '<span class="zz">眠</span>', b.paralyze > 0 && '<span class="mahi">痺</span>', b.confuse > 0 && '<span class="konran">混</span>', b.seal > 0 && '<span class="fuu">封</span>'];
       const mark = marks.filter(Boolean).join('');
-      box.el.className = `st ${low} ${this.highlight === b ? 'hl' : ''}`;
+      box.el.className = `st z${sizeNo(b)} ${low} ${this.highlight === b ? 'hl' : ''}`;
       box.info.innerHTML = `<div class="nm">${b.data.name}${mark}</div>
           <div class="ln"><span>HP</span><b>${hp}</b></div><div class="ln"><span>MP</span><b>${b.data.mp}</b><span>Lv</span><b>${b.data.level}</b></div>`;
     }
@@ -1206,7 +1230,7 @@ export class BattleScene {
     await say([this.battle.spar ? '手合わせに 勝った！' : `まものたちを やっつけた！`, `${gold}ゴールドを 手に入れた！`]);
     onGold(gold);
     const alive = this.battle.alive('ally');
-    const each = Math.max(1, Math.floor(exp / Math.max(1, alive.length)) + Math.floor(exp * 0.15));
+    const each = Math.max(1, Math.floor(exp / Math.max(1, alive.reduce((n, b) => n + sizeNo(b), 0))) + Math.floor(exp * 0.15));
     await say(`なかまは それぞれ ${each}ポイントの 経験値を かくとく！`);
     for (const b of alive) {
       const lv = b.data.level;

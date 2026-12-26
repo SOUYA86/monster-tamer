@@ -1,7 +1,7 @@
-import { SECRETS, SPECIES, lineOf, type Species } from './data';
+import { SECRETS, SPECIES, kitMax, lineOf, sizeOf, type Species } from './data';
 import { type MonsterData, createMonster, healFull, statsOf } from './Monster';
 
-// The colosseum: bout after bout against three monsters, each bout a little harder than the one before, without end.
+// The colosseum: bout after bout against three monsters (or fewer big ones: three places' worth), each bout a little harder than the one before, without end.
 // Who waits at each bout is always the same, so runs can be compared (and a hard one prepared for).
 
 // A small dice of its own for each bout.
@@ -41,10 +41,10 @@ export function arenaKinds(n: number): Species[] {
   const d = dice(n);
   const out: Species[] = [];
   const mean = 1 + (n - 1) / 14; // ★: 1 at the start, 5 from bout 57
-  for (let i = 0; i < 3; i++) {
-    const lead = isBigBout(n) && i === 1 ? 1 : 0;
+  for (let left = 3; left > 0; left -= sizeOf(out[out.length - 1])) {
+    const lead = isBigBout(n) && !out.length ? 1 : 0;
     const rank = Math.max(1, Math.min(5, Math.floor(mean + d()) + lead));
-    const list = byRank[rank].filter((s) => !out.some((o) => o.id === s.id || o.model === s.model));
+    const list = byRank[rank].filter((s) => sizeOf(s) <= left && !out.some((o) => o.id === s.id || o.model === s.model));
     out.push(list[Math.floor(d() * list.length)]);
   }
   return out;
@@ -52,10 +52,10 @@ export function arenaKinds(n: number): Species[] {
 
 export function arenaTeam(n: number): MonsterData[] {
   return arenaKinds(n).map((sp, i) => {
-    const m = createMonster(sp.id, boutLevel(n), boutPlus(n) + (isBigBout(n) && i === 1 ? 6 : 0));
+    const m = createMonster(sp.id, boutLevel(n), boutPlus(n) + (isBigBout(n) && i === 0 ? 6 : 0));
     // From the 60th bout on, those that have a 秘伝 of their own know it.
     const own = n >= 60 ? Object.keys(SECRETS).find((id) => SECRETS[id].only === sp.id) : undefined;
-    if (own && !m.known!.some((k) => lineOf(k) === lineOf(own))) m.known = [own, ...m.known!.slice(-7)];
+    if (own && !m.known!.some((k) => lineOf(k) === lineOf(own))) m.known = [own, ...m.known!.slice(1 - kitMax(sp))];
     healFull(m);
     return m;
   });
