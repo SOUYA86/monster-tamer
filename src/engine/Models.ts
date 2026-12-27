@@ -349,7 +349,7 @@ function bruteBase(m: Voxels, eye = 'y', strap = true): void {
     m.limb(7.8, 0.2, 14.4, 2.5, 8.9, 0.2, 11.4, 2.2, 'b'); // the arm bows out to the elbow
     m.limb(8.9, 0.2, 11.4, 2.2, 8.5, -0.8, 8.8, 2, 'b'); // and back in to the wrist
     m.limb(8.75, -0.1, 10.6, 2.3, 8.5, -0.8, 9.2, 2.2, 'n'); // a hide wrapping on the forearm
-    m.ell(8.4, -1, 7.1, 2.5, 2.7, 2.5, 's'); // fists
+    m.ell(8.4, -1, 7.1, 2.5, 2.7, 2.5, 'l'); // fists
   });
   m.hull(0, 0, [
     [5.4, 4.4, 3.5],
