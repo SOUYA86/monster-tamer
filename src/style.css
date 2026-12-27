@@ -4,8 +4,10 @@
   font-family: 'DotGothic16', 'BIZ UDGothic', 'MS Gothic', 'Osaka-Mono', monospace;
 }
 * { box-sizing: border-box; }
+/* (nothing here is text to pick out: a long press anywhere, the bare page round the game too, is only a press) */
+html, body, body * { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscroll-behavior: none; }
-#app { display: flex; flex-direction: column; align-items: center; padding: 8px; gap: 8px; user-select: none; -webkit-user-select: none; }
+#app { display: flex; flex-direction: column; align-items: center; padding: 8px; gap: 8px; }
 #screen { position: relative; width: min(100%, 720px, calc((100vh - 60px) * 720 / 528)); aspect-ratio: 720 / 528; container-type: inline-size; }
 #game-canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; border-radius: 6px; background: #000; }
 #game-canvas.fine { image-rendering: auto; }
@@ -204,7 +206,7 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
 /* On-screen pad (touch screens). Upright: under the screen, cross key left, A/B right. Sideways: the
    cross key at the screen's left and the buttons at its right, the screen as large as the height lets it be. */
 #pad { --cell: min(56px, 17vw); display: none; width: min(100%, 720px); justify-content: space-between; align-items: center; padding: 8px 14px; touch-action: none; }
-@media (pointer: coarse) { #pad { display: flex; } #help { display: none; } html, body { -webkit-touch-callout: none; } }
+@media (pointer: coarse) { #pad { display: flex; } #help { display: none; } }
 #pad button { font: inherit; touch-action: none; -webkit-tap-highlight-color: transparent; }
 /* One round key: the whole square takes the thumb, and sliding it round changes the direction. */
 .dpad { position: relative; display: grid; grid-template: repeat(3, var(--cell)) / repeat(3, var(--cell)); touch-action: none; isolation: isolate; }

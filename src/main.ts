@@ -230,6 +230,13 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>('#pad .ab [data-k
   btn.addEventListener('pointercancel', up);
   btn.addEventListener('contextmenu', (e) => e.preventDefault());
 }
+// A thumb held down is never the start of picking out text, nor of the browser's own menu or magnifying glass. (The keys
+// go by pointer events, which come all the same; a mouse keeps its right button's menu.)
+document.addEventListener('selectstart', (e) => e.preventDefault());
+document.addEventListener('contextmenu', (e) => { if ((e as PointerEvent).pointerType !== 'mouse' && matchMedia('(pointer: coarse)').matches) e.preventDefault(); });
+const noHold = (e: TouchEvent) => { if (e.cancelable) e.preventDefault(); };
+document.getElementById('pad')!.addEventListener('touchstart', noHold, { passive: false });
+canvas.addEventListener('touchstart', (e) => { if (isLandscape()) noHold(e); }, { passive: false });
 // Hides the browser's own bars, where the browser allows it (shown only sideways).
 const full = document.getElementById('full')!;
 full.hidden = !document.fullscreenEnabled;

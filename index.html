@@ -11,7 +11,7 @@
     <style>
       /* The loading screen. Here in the page itself, so it shows at once, before the game's files arrive. Its movements
          are all transforms and fades: those keep going while the browser is busy starting the game. */
-      html, body { margin: 0; background: #101018; }
+      html, body { margin: 0; background: #101018; user-select: none; -webkit-user-select: none; }
       #boot { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; box-sizing: border-box; overflow: hidden; color: #fff; text-align: center; background: radial-gradient(circle at 50% 42%, #2c3a78 0, #171c3c 45%, #101018 80%); font: 15px/1.5 'DotGothic16', 'BIZ UDGothic', 'MS Gothic', 'Osaka-Mono', monospace; user-select: none; -webkit-user-select: none; touch-action: none; }
       #boot .nest { position: relative; width: min(120px, 30vh); aspect-ratio: 20 / 24; margin-top: 4vh; }
       #boot .nest::before { content: ''; position: absolute; inset: -30%; border-radius: 50%; background: radial-gradient(circle, rgba(255, 232, 150, 0.55), transparent 65%); animation: boot-glow 1.6s ease-in-out infinite alternate; }
