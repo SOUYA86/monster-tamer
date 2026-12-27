@@ -37,6 +37,11 @@ export function paletteFor(base: string): Record<string, string> {
     t: '#b8c4d0',
     i: '#6c7484', // dark iron
     g: '#58b058',
+    e: '#efe2bc', // horn, claw and fang
+    m: '#8c2030', // the inside of a mouth
+    f: '#ff8a28', // fire, glowing
+    x: '#3a3440', // dark horn
+    j: '#8ed070', // young leaves
   };
 }
 

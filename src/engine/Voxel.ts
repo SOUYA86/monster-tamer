@@ -103,6 +103,26 @@ export interface PartPose {
 
 export type Pose = Record<string, PartPose>;
 
+// A point of a thick curve: where it is, and its half-width and half-height there.
+export type Knot = [x: number, y: number, z: number, w: number, h: number];
+// The smooth curve through such points, as many short stretches.
+export function course(pts: Knot[], each = 1.1): Knot[] {
+  const out: Knot[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const steps = Math.max(2, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]) / each));
+    for (let q = 0; q < steps; q++) {
+      const u = q / steps;
+      out.push(p1.map((_, c) => {
+        if (c > 2) { const e = u * u * (3 - 2 * u); return p1[c] + (p2[c] - p1[c]) * e; }
+        return 0.5 * (2 * p1[c] + (p2[c] - p0[c]) * u + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * u * u + (3 * p1[c] - p0[c] - 3 * p2[c] + p3[c]) * u * u * u);
+      }) as Knot);
+    }
+  }
+  out.push([...pts[pts.length - 1]] as Knot);
+  return out;
+}
+
 interface Part {
   name: string;
   pivot: Vec3;
@@ -363,6 +383,71 @@ export class Voxels {
         return (p[0] - d[0] * t) ** 2 + (p[1] - d[1] * t) ** 2 + (p[2] - d[2] * t) ** 2 <= r * r;
       }, mat);
     }
+  }
+
+  // A body, neck, tail, snout...: a thick curve through the given points, each with the half-width (sideways, level with
+  // the ground) and the half-height (the other way) there; in between they follow a smooth curve. `e` as in hull().
+  spine(pts: Knot[], mat: string, e = 2): void {
+    const k = this.scale * RES;
+    const line = course(pts).map((q) => q.map((v) => v * k) as Knot);
+    for (const s of this.sides(pts.every((q) => q[0] === 0))) {
+      for (let n = 0; n < line.length - 1; n++) {
+        const [x0, y0, z0, w0, h0] = line[n];
+        const [x1, y1, z1, w1, h1] = line[n + 1];
+        const len = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+        if (len < 1e-6) continue;
+        const d: Vec3 = [(x1 - x0) / len, (y1 - y0) / len, (z1 - z0) / len];
+        const sl = Math.hypot(d[0], d[1]);
+        const side: Vec3 = sl < 0.08 ? [1, 0, 0] : [-d[1] / sl, d[0] / sl, 0];
+        const up: Vec3 = [d[1] * side[2] - d[2] * side[1], d[2] * side[0] - d[0] * side[2], d[0] * side[1] - d[1] * side[0]];
+        this.fill(x0 * s, x1 * s, y0, y1, z0, z1, Math.max(w0, w1, h0, h1), (x, y, z) => {
+          const px = x * s - x0, py = y - y0, pz = z - z0;
+          const t = px * d[0] + py * d[1] + pz * d[2];
+          const u = Math.max(0, Math.min(1, t / len));
+          const w = w0 + (w1 - w0) * u, h = h0 + (h1 - h0) * u;
+          const past = t < 0 ? -t : t > len ? t - len : 0;
+          const a = Math.abs(px * side[0] + py * side[1] + pz * side[2]) / w, b = Math.abs(px * up[0] + py * up[1] + pz * up[2]) / h, c = past / Math.min(w, h);
+          return a <= 1 && b <= 1 && c <= 1 && (e === 2 ? a * a + b * b : a ** e + b ** e) + c * c <= 1;
+        }, mat);
+      }
+    }
+  }
+
+  // A triangle of a sheet `th` thick: a wing's skin, a fin, a plate.
+  sheet(a: Vec3, b: Vec3, c: Vec3, th: number, mat: string): void {
+    const k = this.scale * RES;
+    const [A, B, C] = [a, b, c].map((p) => p.map((v) => v * k) as Vec3);
+    const u: Vec3 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], v: Vec3 = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+    const n: Vec3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const nn = n[0] ** 2 + n[1] ** 2 + n[2] ** 2;
+    if (nn < 1e-6) return;
+    const half = Math.max(0.55, (th * k) / 2) * Math.sqrt(nn);
+    const uu = u[0] ** 2 + u[1] ** 2 + u[2] ** 2, vv = v[0] ** 2 + v[1] ** 2 + v[2] ** 2, uv = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    const det = uu * vv - uv * uv;
+    const lo = (i: number) => Math.min(A[i], B[i], C[i]), hi = (i: number) => Math.max(A[i], B[i], C[i]);
+    for (const s of this.sides(a[0] === 0 && b[0] === 0 && c[0] === 0)) {
+      this.fill(lo(0) * s, hi(0) * s, lo(1), hi(1), lo(2), hi(2), th * k, (x, y, z) => {
+        const px = x * s - A[0], py = y - A[1], pz = z - A[2];
+        if (Math.abs(px * n[0] + py * n[1] + pz * n[2]) > half) return false;
+        const pu = px * u[0] + py * u[1] + pz * u[2], pv = px * v[0] + py * v[1] + pz * v[2];
+        const g = (pu * vv - pv * uv) / det, h = (pv * uu - pu * uv) / det;
+        return g >= -0.02 && h >= -0.02 && g + h <= 1.02;
+      }, mat);
+    }
+  }
+
+  // Colors the cubes of this part anew: `f` is given where each is (x as on the right side, in pair()) and its material.
+  recolor(f: (x: number, y: number, z: number, mat: string) => string): void {
+    const part = this.current;
+    const b = boundsOf(part);
+    if (!b) return;
+    const k = this.scale * RES, s = this.flipped ? -1 : 1;
+    for (let q = b.k0; q <= b.k1; q++) for (let j = b.j0; j <= b.j1; j++) for (let i = b.i0; i <= b.i1; i++) {
+      const n = this.index(i, j, q);
+      const was = part.cells[n];
+      if (was) part.cells[n] = f(((i + 0.5 - HALF_X) * s) / k, (j + 0.5 - HALF_Y) / k, (q + 0.5) / k, String.fromCharCode(was)).charCodeAt(0);
+    }
+    this.merged = null;
   }
 
   // A body: cross-sections stacked up the vertical axis through (cx, cy). `profile` is [height, half-width,
@@ -1064,7 +1149,7 @@ export const NEARBY = 46;
 export const AIM = 9;
 export interface View { zoom: number }
 // The picture it gives, in plain pixels: rows above the ground's middle and below it, and the breadth.
-export const BATTLE_PIC = { above: 104, below: 30, across: 132 };
+export const BATTLE_PIC = { above: 116, below: 48, across: 184 };
 
 // Where a posed figure lies in the picture, without drawing it: left and right of the middle, above and below its ground.
 export function cellsExtent(cells: Uint8Array, facing: Facing): { x0: number; x1: number; top: number; bottom: number } {

@@ -13,6 +13,7 @@ import { NEW_MODELS_10 } from './NewModels10';
 import { NEW_MODELS_11 } from './NewModels11';
 import { NEW_MODELS_12 } from './NewModels12';
 import { NEW_MODELS_13 } from './NewModels13';
+import { DRAGONS } from './Dragons';
 
 function trunkProfile(g = 0, z0 = 6.6, stout = 0): Array<[number, number, number]> {
   const rows: Array<[number, number, number]> = [
@@ -2167,4 +2168,5 @@ export const MODELS: Record<string, Voxels> = {
   earthshaper: EARTHSHAPER,
   plant: PLANT,
   mimic: MIMIC,
+  ...DRAGONS, // (the last: in place of the older ones)
 };

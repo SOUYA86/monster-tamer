@@ -1,4 +1,5 @@
 import type { Guard, Voxels } from './Voxel';
+import { DRAGONS } from './Dragons';
 
 // The stances that the wild ones take up in battle, instead of standing there at ease: a fighter on guard, a beast about
 // to pounce, a bird with its wings up, a slime coiled to jump. A stance is put on over a model's own idle motion (which
@@ -10,6 +11,7 @@ export type Style =
   | 'pounce' | 'rear' | 'stomp' // on four
   | 'wings' | 'swoop' // with wings
   | 'leap' // fish
+  | 'lord' // a dragon, which is made in a pose of its own
   | 'coil' | 'sway' | 'tilt' | 'face' // of one piece: about to jump, leaning with a swing, up on an edge, its upper side turned to you
   | 'none';
 
@@ -23,7 +25,7 @@ const STYLES: Record<string, Style> = {
   hannya: 'sway', seaotter: 'sway', orca: 'sway', narwhal: 'wings', plesio: 'sway', walrus: 'sway', // (some in a pool of their own)
   starfish: 'claws', trumpeter: 'claws', domehead: 'claws', werebeast: 'claws', tenome: 'claws', lobster: 'claws',
   silverknight: 'guard', lizardman: 'guard', blackknight: 'loom', nurari: 'guard', faceless: 'guard',
-  sumotoad: 'loom', gorilla: 'loom', treant: 'loom', seamonk: 'loom', wall: 'loom', boulder: 'loom', lavagolem: 'loom', blockgolem: 'loom', troll: 'loom', minotaur: 'loom', cyclops: 'loom', genie: 'loom', kingdragon: 'loom', golem: 'loom', machina: 'loom', berserker: 'loom', dungeonlord: 'loom',
+  sumotoad: 'loom', gorilla: 'loom', treant: 'loom', seamonk: 'loom', wall: 'loom', boulder: 'loom', lavagolem: 'loom', blockgolem: 'loom', troll: 'loom', minotaur: 'loom', cyclops: 'loom', genie: 'loom', golem: 'loom', machina: 'loom', berserker: 'loom', dungeonlord: 'loom',
   rafflesia: 'face', flatfish: 'face', manta: 'face', crocodile: 'coil', giraffe: 'stomp', trex: 'low', // (the giants)
   samurai: 'strike', endking: 'loom', headless: 'strike', mermaid: 'spell', kaguya: 'spell',
 };
@@ -39,6 +41,7 @@ const hash = (s: string): number => {
 };
 
 export function styleOf(name: string, m: Voxels): Style {
+  if (name in DRAGONS) return 'lord';
   const own = STYLES[name];
   if (own) return own;
   const has = (n: string) => m.parts.some((p) => p.name === n || p.name === `${n}.R`);
@@ -159,6 +162,8 @@ export function stanceOf(m: Voxels, style: Style, w: number, turned: boolean): G
     case 'stomp': paws(0.05, 0.4, 0.3, 1.35); yaw = 0.7; tilt.push([X, -0.24], [Y, 0.1]); tiltAt = [0, all.hi[1] * 0.7, 0]; nod = 0.12; tail(-0.6, -0.6); wings([0.8, 0.3, 0.9], 1.1); break;
     // (up on its hind legs)
     case 'rear': paws(0.7, 0.55, 0.3, 0.6); yaw = 0.55; tilt.push([X, -0.75]); tiltAt = [0, all.hi[1] * 0.6, 0]; nod = -0.35; tail(0.5, 0.5); wings([0.8, 0.3, 0.9], 1.1); break;
+    // (a step forward, one forefoot lifted, the chest up)
+    case 'lord': paws(0.12, 0.12, 0.08, 0.3); yaw = by.has('wing.R') ? 0.42 : by.has('leg.R') ? 0.7 : 0.25; twist = 0.12; tilt.push([X, by.has('hind.R') ? -0.1 : 0]); tiltAt = [0, all.hi[1] * 0.4, 0]; head = 0.55; tail(-0.05, 0.12); break;
     // (the wings thrown up and wide, the breast toward you)
     case 'wings': wings([0.85, -0.1, 0.8], 2); legs(0.4, 0.7); yaw = 0.4; twist = 0.25; leanY = 2.6; leanX = -1.8; tall = 1.08; nod = -0.05; cock = 0.18; tail(-0.5, 0.45); break;
     // (banking in a dive)
@@ -186,7 +191,7 @@ export function stanceOf(m: Voxels, style: Style, w: number, turned: boolean): G
   if (hd && !turned) {
     const r = mul(about(Z, -(yaw + twist * 0.9) * head * w), mul(about(Y, cock * w), about(X, -nod * w)));
     set('head', r);
-    for (const p of parts) if (HEADLIKE.test(p.name) && !joints.has(p.name) && p.mid[2] >= hd.pivot[2] - 1.5 && Math.abs(p.mid[1] - hd.mid[1]) < 5) joints.set(p.name, { c: hd.pivot, r });
+    for (const p of parts) if (HEADLIKE.test(p.name) && !joints.has(p.name) && (p.name === 'jaw' || (p.mid[2] >= hd.pivot[2] - 1.5 && Math.abs(p.mid[1] - hd.mid[1]) < 5))) joints.set(p.name, { c: hd.pivot, r });
   }
 
   // In cubes (2 to a unit) from here on, by height.

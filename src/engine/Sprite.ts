@@ -1,5 +1,6 @@
 import { BATTLE_PIC, BATTLE_STAGE, FIELD_STAGE, HEADROOM, MARGIN, type Guard, type Picture, toCanvas, type Pose, type Turn, type Voxels, bendBody, turnHead, twistNeck, cellsExtent, composePose, inWideGrid, onStage, renderCells } from './Voxel';
 import { MODELS } from './Models';
+import { DRAGONS } from './Dragons';
 import { type Facing, parseHex } from './Color';
 import { renderSmooth } from './Smooth';
 import { stanceOf, styleOf } from './Stance';
@@ -82,19 +83,8 @@ const FACES: Record<string, { size?: number; eyes?: [x: number, z: number, size:
   elephant: { eyes: [1.7, 11.2, 1, 'w'] },
   mammoth: { eyes: [2, 12.6, 1, 'w'] },
   peapod: { eyes: [0.5, 6.6, 1.2, 'w'] },
-  trex: { eyes: [0.9, 17.4, 1.5, 'y'] },
-  stego: { size: 1.7, eyes: [0.2, 3.7, 1, 'w'] },
-  spino: { size: 1.5, eyes: [0.2, 10.6, 1, 'y'] },
-  crystaldragon: { size: 1.3, eyes: [0.4, 11.6, 1.1, 'w'] },
-  icedragon: { size: 1.15 },
-  ankylo: { size: 1.2, eyes: [0.6, 5.2, 1.2, 'w'] },
   rhino: { size: 1.15, eyes: [1.5, 7.2, 1, 'k'] },
-  mosasaur: { eyes: [0.8, 5.6, 1.4, 'y'] },
   termitequeen: { size: 1.3, eyes: [0.5, 5.6, 1.1, 'w'] },
-  plesio: { eyes: [0.3, 18.8, 1, 'w'] },
-  stardragon: { eyes: [0.4, 14.2, 1.1, 'y'] },
-  dragonturtle: { size: 1.2 },
-  bonedragon: { size: 1.1 },
   griffin: { size: 1.15 },
 };
 function drawFace(name: string, m: Voxels): void {
@@ -109,19 +99,18 @@ function drawFace(name: string, m: Voxels): void {
 
 // A big one stands sideways (or half turned) and looks at you all the same: its head turned on its joint, or, where the
 // head is of one piece with the neck or the body, the neck twisted or the body bent. (In plain cubes: 2 to a unit.)
+const SNOUTED = new Set(Object.keys(DRAGONS));
 function lookAtYou(name: string, m: Voxels, facing: Facing, broad: number): Turn | null {
   if (!broad || facing.dx !== 1) return null;
   const side = facing.dy === 0;
-  const angle = side ? 1.45 : 0.75;
+  // (a long snout is seen best from a little aside)
+  const angle = SNOUTED.has(name) ? (side ? 0.95 : 0.35) : side ? 1.45 : 0.75;
   switch (name) {
     case 'giraffe': return twistNeck(/^neck$/, 0, -7, 28, 35, angle);
-    case 'plesio': return twistNeck(/^neck$/, 0, -6, 20, 32, angle);
     case 'whale': return bendBody(/./, 4, 14, 1.45);
     case 'sunfish': return bendBody(/./, 0, 8, 1.2);
     case 'coelacanth': return bendBody(/./, 2, 9, 1.3);
-    case 'mosasaur': return bendBody(/^body$/, -6, 8, 0.9);
     case 'peapod': return bendBody(/./, 0, 10, 1.2);
-    case 'stardragon': return bendBody(/^body$/, -8, 6, 1.4);
     default: {
       const head = m.parts.find((p) => p.name === 'head');
       return head ? turnHead(/^(head|jaw|trunk|ear\..|sun)$/, m.shape().find((p) => p.name === 'head')!.pivot.map((v) => v * 2) as [number, number, number], angle, side ? 2 : 1, 1, Math.pow(broad, 0.5), FACES[name]?.size) : null;
@@ -408,7 +397,7 @@ export function battleSprite(l: Look, motion: Motion): HTMLCanvasElement | null 
   let canvas = spriteCache.get(key);
   if (!canvas) {
     spriteCache.set(key, (canvas = toCanvas(battlePicture(l, kind, frame))));
-    if (spriteCache.size > 3000) spriteCache.delete(spriteCache.keys().next().value!);
+    if (spriteCache.size > 2000) spriteCache.delete(spriteCache.keys().next().value!);
   }
   return canvas;
 }
