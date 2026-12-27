@@ -4,8 +4,8 @@ import { SKILLS, sizeOf, type Area, type Family, type Species } from './data';
 import { isBigBout } from './Arena';
 import { boonAt } from './Outing';
 import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, healFull, maxLevel, skillsOf, speciesOf } from './Monster';
-import { type Look, battleSprite, bulk, extent, getSprite, plainWidth, warm, warmBattle } from '../engine/Sprite';
-import { BATTLE_PIC } from '../engine/Voxel';
+import { type Look, battleSprite, SPRITE_H, SPRITE_W, bulk, extent, getSprite, plainWidth, warm, warmBattle } from '../engine/Sprite';
+import { BATTLE_PIC, MARGIN, paintedOf } from '../engine/Voxel';
 import { hideMessage, menu, say, type MenuItem } from './Ui';
 import { kindOf, music, play as playSound, prepareCries, sfx } from './Sfx';
 
@@ -27,7 +27,8 @@ const HALF_TURNED = new Set(['oomukade', 'taiyou', 'umihebi', 'shachiou', 'kubin
 // How wide a 大 and a 特大 should be (two and three places of 220), between which lines the wild ones must fit (the window
 // above and the one below), and how many times as broad as it is a big one may be drawn to get there, by the way it stands.
 const BIG_WIDTH = [0, 0, 430, 650];
-const CEILING = 174;
+const CEILING = 170;
+const SILL = 392;
 const FLOOR = [0, 0, 380, 387];
 const BROADEST = { side: 1.6, half: 1.5, front: 1.45 };
 const sizeNo = (b: Battler): number => sizeOf(speciesOf(b.data));
@@ -500,6 +501,21 @@ export class BattleScene {
     if (rf !== undefined && time - rf < 700 && time >= rf) dx += Math.sin((time - rf) / 45) * 14 * (1 - (time - rf) / 700);
     const jy = this.joyAt.get(b);
     if (jy !== undefined && time - jy < 1300 && time >= jy) dy -= Math.abs(Math.sin(((time - jy) / 1300) * Math.PI * 3)) * 34 * (1 - (time - jy) / 1300);
+    // Whatever it does, once it is there it stays in sight: between the windows and within the screen, moved in as far as
+    // it takes (and made smaller where it is too tall for that).
+    const mirrored = b.side === 'enemy' && sizeNo(b) < 2 && x > W / 2 + 1;
+    if (e >= 1 && ko === undefined && rise === undefined) {
+      const p = paintedOf(spr);
+      const tall = (p.y1 - p.y0) * spr.height * px;
+      scale = Math.min(scale, (SILL - CEILING) / (tall * squash));
+      const foot = y + 6 * scale + dy; // (the sole of the picture, as below)
+      const pw = spr.width * px * scale * sx, ph = spr.height * px * scale * squash;
+      const from = foot + (BATTLE_PIC.below - 6) * scale * squash - ph;
+      dy += Math.max(0, CEILING - (from + p.y0 * ph)) - Math.max(0, from + p.y1 * ph - SILL);
+      const at0 = (p.x0 - 0.5) * pw - ext.off * scale * sx, at1 = (p.x1 - 0.5) * pw - ext.off * scale * sx;
+      const [l, r] = mirrored ? [-at1, -at0] : [at0, at1];
+      if (r - l < W - 8) dx += Math.max(0, 4 - (x + dx + l)) - Math.max(0, x + dx + r - (W - 4));
+    }
     const w = spr.width * px * scale * sx;
     const h = spr.height * px * scale * squash;
     const footX = x + dx;
@@ -530,7 +546,7 @@ export class BattleScene {
     ctx.translate(footX, footY);
     if (tilt) ctx.rotate(tilt);
     // (those on the right turn toward the middle, as those on the left do)
-    if (b.side === 'enemy' && sizeNo(b) < 2 && x > W / 2 + 1) ctx.scale(-1, 1);
+    if (mirrored) ctx.scale(-1, 1);
     const filters: string[] = [];
     if (white) filters.push('brightness(0) invert(1)');
     else if (dark > 0) filters.push(`brightness(${(1 - dark).toFixed(2)})`);
@@ -816,13 +832,14 @@ export class BattleScene {
       Object.assign(box, { spr, falling, white });
       paintPort(box.port, spr, falling, white);
     }
-    // The box: jumps when it attacks, shakes when struck, hops for joy after a win.
+    // The box: jumps when it attacks, shakes when struck, hops for joy after a win
+    // (no higher than the window's own rim, or the name would be lost behind it).
     let tx = 0;
     let ty = 0;
-    if (atkP >= 0 && atkP < 1) ty -= Math.sin(atkP * Math.PI) * 12;
+    if (atkP >= 0 && atkP < 1) ty -= Math.sin(atkP * Math.PI) * 4;
     if (hk >= 0 && hk < 1) tx = Math.sin((time - hurt!) / 18) * 7 * (1 - hk);
     const ck = (time - this.cheerAt) / 900;
-    if (ck >= 0 && ck < 1 && !dead) ty -= Math.abs(Math.sin(ck * Math.PI * 3 + b.index)) * 8 * (1 - ck);
+    if (ck >= 0 && ck < 1 && !dead) ty -= Math.abs(Math.sin(ck * Math.PI * 3 + b.index)) * 4 * (1 - ck);
     const rv = this.reviveAt.get(b);
     const glow = rv !== undefined && time - rv < 700 ? 1 - (time - rv) / 700 : 0;
     box.el.style.transform = tx || ty ? `translate(${tx}px, ${ty}px)` : '';
@@ -854,12 +871,15 @@ export class BattleScene {
       if (!box) {
         const el = document.createElement('div');
         const port = document.createElement('canvas');
-        port.width = 48;
-        port.height = 60;
-        port.className = 'pt';
+        // (larger than the place it takes up, so that nothing of it is cut off when it lunges: see .pt)
+        port.width = SPRITE_W + 2 * MARGIN.x;
+        port.height = SPRITE_H + MARGIN.top + MARGIN.bottom;
+        const place = document.createElement('div');
+        place.className = 'pt';
+        place.append(port);
         const info = document.createElement('div');
         info.className = 'info';
-        el.append(port, info);
+        el.append(place, info);
         this.status.appendChild(el);
         box = { el, info, port };
         this.boxes.set(b, box);
@@ -1409,14 +1429,15 @@ function paintPort(port: HTMLCanvasElement, spr: HTMLCanvasElement | null, falli
   c.save();
   c.imageSmoothingEnabled = false;
   if (falling > 0) {
-    c.translate(port.width / 2, port.height - 4);
+    const foot = port.height - MARGIN.bottom - 4;
+    c.translate(port.width / 2, foot);
     c.rotate(falling * 1.2);
-    c.translate(-port.width / 2, -(port.height - 4));
+    c.translate(-port.width / 2, -foot);
     c.globalAlpha = 1 - falling * 0.55;
     c.filter = `grayscale(${falling})`;
   }
   if (white) c.filter = 'brightness(0) invert(1)';
-  c.drawImage(spr, 0, port.height - spr.height);
+  c.drawImage(spr, 0, 0);
   c.restore();
 }
 

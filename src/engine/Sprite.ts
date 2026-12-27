@@ -1,13 +1,33 @@
-import { BATTLE_PIC, HEADROOM, type Guard, type Picture, toCanvas, type Pose, type Turn, type Voxels, bendBody, turnHead, twistNeck, cellsExtent, composePose, inWideGrid, renderCells } from './Voxel';
+import { BATTLE_PIC, BATTLE_STAGE, FIELD_STAGE, HEADROOM, MARGIN, type Guard, type Picture, toCanvas, type Pose, type Turn, type Voxels, bendBody, turnHead, twistNeck, cellsExtent, composePose, inWideGrid, onStage, renderCells } from './Voxel';
 import { MODELS } from './Models';
 import type { Facing } from './Color';
 import { stanceOf, styleOf } from './Stance';
 
 // Plays the voxel models' own idle and attack motions (Models.ts), drawn once per frame and kept.
-// A sprite is 48 px wide and 48 + HEADROOM tall; its feet stand 6 px above the bottom edge.
+// A sprite is made to stand in 48 x (48 + HEADROOM) px, its feet 6 px above the bottom edge, and its picture is larger
+// than that by MARGIN all round, for what reaches out while it moves: draw it with putSprite.
 
 export const SPRITE_W = 48;
 export const SPRITE_H = 48 + HEADROOM;
+
+// Draws a sprite so that the SPRITE_W x SPRITE_H it stands in have their corner at (x, y), `k` times as large.
+export function putSprite(ctx: CanvasRenderingContext2D, spr: HTMLCanvasElement, x: number, y: number, k = 1): void {
+  ctx.drawImage(spr, x - MARGIN.x * k, y - MARGIN.top * k, spr.width * k, spr.height * k);
+}
+// Draws one standing still into a small picture of its own, all of it: moved in, and made smaller, as far as it must be.
+export function fitSprite(c: HTMLCanvasElement, spr: HTMLCanvasElement): void {
+  const ctx = c.getContext('2d')!;
+  const d = spr.getContext('2d')!.getImageData(0, 0, spr.width, spr.height).data;
+  let x0 = spr.width, x1 = 0, y0 = spr.height, y1 = 0;
+  for (let y = 0, i = 3; y < spr.height; y++) for (let x = 0; x < spr.width; x++, i += 4) {
+    if (d[i] < 255) continue;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1);
+  }
+  const k = Math.min(c.width / SPRITE_W, c.width / Math.max(1, x1 - x0), c.height / Math.max(1, y1 - y0));
+  const within = (at: number, a: number, b: number, size: number): number => Math.max(-a * k, Math.min(size - b * k, at));
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(spr, within(c.width / 2 - (spr.width * k) / 2, x0, x1, c.width), within(c.height - (spr.height - MARGIN.bottom) * k, y0, y1, c.height), spr.width * k, spr.height * k);
+}
 
 export type Motion = { kind: 'idle'; time: number; phase?: number } | { kind: 'attack'; progress: number } | { kind: 'walk'; phase: number } | { kind: 'still' };
 
@@ -18,7 +38,7 @@ const WALK_FRAMES = 8;
 
 // A model's walk: its own if it has one; legs swinging in turn (arms against them, a bob at each step) if it has legs;
 // otherwise its idle motion.
-function walkPose(model: Voxels, t: number): Pose {
+export function walkPose(model: Voxels, t: number): Pose {
   if (model.walk) return model.walk(t);
   const has = (n: string) => model.parts.some((p) => p.name === n);
   if (!has('leg.L') && !has('leg.R')) return model.idle(t);
@@ -115,7 +135,7 @@ function inBattle(name: string, m: Voxels, pose: Pose, facing: Facing, broad: nu
   const key = `${name}|${w.toFixed(2)}|${facing.dx}`;
   let guard = guards.get(key);
   if (guard === undefined) guards.set(key, (guard = stanceOf(m, styleOf(name, m), Math.min(1.12, w), facing.dx !== 0)));
-  return composePose(m, pose, lookAtYou(name, m, facing, broad), guard);
+  return composePose(m, pose, lookAtYou(name, m, facing, broad), guard, BATTLE_STAGE);
 }
 
 // The painted part of a model's picture in battle, at rest, from the given side: its width and height (above the
@@ -130,7 +150,7 @@ export function extent(name: string, facing: Facing): { w: number; h: number; of
     if (MODELS[name]) {
       v = inWideGrid(() => {
         // (as far as it reaches while it breathes and flaps)
-        const at = [0, 4, 8].map((k) => cellsExtent(battleCells(name, facing, 'idle', k, 1), facing));
+        const at = [0, 4, 8].map((k) => battleCells(name, facing, 'idle', k, 1)).map((c) => onStage(BATTLE_STAGE, () => cellsExtent(c, facing)));
         const x0 = Math.min(...at.map((e) => e.x0));
         const x1 = Math.max(...at.map((e) => e.x1));
         return { w: x1 - x0 + 2, h: Math.max(...at.map((e) => e.top)) - Math.min(...at.map((e) => e.bottom)) + 2, off: (x0 + x1) / 2, low: -Math.min(...at.map((e) => e.bottom)) };
@@ -230,26 +250,24 @@ export function getSprite(name: string, color: string, facing: Facing, motion: M
   const key = `${name}|${color}|${Math.sign(facing.dx)},${Math.sign(facing.dy)}|${frameKey}|${tints ? JSON.stringify(tints) : ''}|${fx ?? ''}`;
   let canvas = spriteCache.get(key);
   if (canvas) return canvas;
-  const m = model.ready();
-  let cells = m.rest;
-  if (kind !== 'still') {
-    const pk = `${name}|${frameKey}`;
-    let posed = poseCache.get(pk);
-    if (!posed) {
-      posed = composePose(m, kind === 'idle' ? m.idle(frame / IDLE_FRAMES) : kind === 'walk' ? walkPose(m, frame / WALK_FRAMES) : m.attack(frame / (ATTACK_FRAMES - 1)));
-      keepPose(pk, posed);
-    }
-    cells = posed;
-  }
-  const pic = renderCells(cells, color, facing, tints, HEADROOM, 0, true);
+  const pk = `${name}|${frameKey}`;
+  let cells = poseCache.get(pk);
+  if (!cells) keepPose(pk, (cells = figureCells(model, kind, frame)));
+  const pic = onStage(roomFor(kind), () => renderCells(cells, color, facing, tints, true));
   canvas = toCanvas(fx ? markVariant(pic, fx, frame) : pic);
   spriteCache.set(key, canvas);
-  if (spriteCache.size > 3000) spriteCache.delete(spriteCache.keys().next().value!);
+  if (spriteCache.size > 1800) spriteCache.delete(spriteCache.keys().next().value!);
   return canvas;
+}
+// (attacks reach much further than what is seen on the map)
+export const roomFor = (kind: string) => (kind === 'attack' ? BATTLE_STAGE : FIELD_STAGE);
+export function figureCells(model: Voxels, kind: 'idle' | 'walk' | 'attack' | 'still', frame: number): Uint8Array {
+  const pose = (m: Voxels) => composePose(m, kind === 'idle' ? m.idle(frame / IDLE_FRAMES) : kind === 'walk' ? walkPose(m, frame / WALK_FRAMES) : kind === 'attack' ? m.attack(frame / (ATTACK_FRAMES - 1)) : {}, null, null, roomFor(kind));
+  return model.cut ? inWideGrid(() => pose(model.wide().ready())) : pose(model.ready());
 }
 function keepPose(key: string, cells: Uint8Array): void {
   poseCache.set(key, cells);
-  if (poseCache.size > 300) poseCache.delete(poseCache.keys().next().value!);
+  if (poseCache.size > 60) poseCache.delete(poseCache.keys().next().value!);
 }
 
 // --- the wild ones in battle ---------------------------------------------------------------
@@ -260,7 +278,7 @@ export interface Look { name: string; color: string; facing: Facing; tints?: Rec
 const FINE_FROM = 1.3;
 
 // (to be called in the wide grid)
-function battleCells(name: string, facing: Facing, kind: 'idle' | 'attack', frame: number, broad: number, keep = true): Uint8Array {
+export function battleCells(name: string, facing: Facing, kind: 'idle' | 'attack', frame: number, broad: number, keep = true): Uint8Array {
   const pk = `${name}|${kind}${frame}|${broad.toFixed(2)}${facing.dx},${facing.dy}`;
   let posed = keep ? poseCache.get(pk) : undefined;
   if (!posed) {
@@ -273,7 +291,10 @@ function battleCells(name: string, facing: Facing, kind: 'idle' | 'attack', fram
 }
 export function battlePicture(l: Look, kind: 'idle' | 'attack', frame: number): Picture {
   const fine = l.zoom >= FINE_FROM;
-  const pic = inWideGrid(() => renderCells(battleCells(l.name, l.facing, kind, frame, l.broad, !fine), l.color, l.facing, l.tints, 0, 0, true, l.broad, l), fine ? 4 : 2);
+  const pic = inWideGrid(() => {
+    const cells = battleCells(l.name, l.facing, kind, frame, l.broad, !fine);
+    return onStage(BATTLE_STAGE, () => renderCells(cells, l.color, l.facing, l.tints, true, l.broad, l));
+  }, fine ? 4 : 2);
   return l.fx ? markVariant(pic, l.fx, frame, Math.max(1, Math.round(l.zoom))) : pic;
 }
 

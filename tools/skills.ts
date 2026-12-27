@@ -1,7 +1,7 @@
 // The skill list page (tools/skills.html): every skill and trait, what learning it asks, and who learns it.
 // Bundled by tools/build-dex.mjs into one inline script; not part of the game.
 import { ELEMENT_NAME, FAMILY_NAME, KIT_MAX, STATUS_NAME, LEARN, SECRETS, SKILLS, SKILL_EVOLVE, SKILL_LOWER, SPECIES, SPECIES_BY_ID, STAT_NAME, TRAITS, TRAIT_EVOLVE, TRAIT_LOWER, VARIANTS, speciesSet, type Element, type Family, type Skill, type Species } from '../src/game/data';
-import { getSprite } from '../src/engine/Sprite';
+import { fitSprite, getSprite } from '../src/engine/Sprite';
 
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -110,9 +110,9 @@ const sigTag = (s: Entry) => { const v = sigVar(s); return v ? `<span class="vt"
 function paint(c: HTMLCanvasElement, sp: Species): void {
   const s = getSprite(sp.model, sp.color, { dx: 1, dy: 1 }, { kind: 'still' }, sp.tints, sp.variant);
   if (!s) return;
-  c.width = s.width;
-  c.height = s.height;
-  c.getContext('2d')!.drawImage(s, 0, 0);
+  c.width = 48;
+  c.height = 68;
+  fitSprite(c, s);
   c.style.setProperty('--k', String(Math.min(1.35, sp.scale ?? 1)));
 }
 const io = new IntersectionObserver((ents) => {

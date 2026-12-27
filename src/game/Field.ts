@@ -1,5 +1,5 @@
 import { AREAS, SPECIES_BY_ID, type Area, fitting, floorLevels, sizeOf, tierOf } from './data';
-import { getSprite, hasLegs } from '../engine/Sprite';
+import { SPRITE_H, SPRITE_W, getSprite, hasLegs, putSprite } from '../engine/Sprite';
 import { speciesOf } from './Monster';
 import type { Folk, GameState, Loot } from './State';
 import { rollLoot } from './items';
@@ -1196,8 +1196,8 @@ export function drawFigure(ctx: CanvasRenderingContext2D, model: string, color: 
   const k = FIELD_LOOK[size];
   ctx.ellipse(px + TILE / 2, py + TILE - 3, 15 * k - hop, 5 * k, 0, 0, Math.PI * 2);
   ctx.fill();
-  if (size === 1) ctx.drawImage(spr, px, Math.round(py + TILE - spr.height + 6 - hop));
-  else ctx.drawImage(spr, Math.round(px + TILE / 2 - (spr.width * k) / 2), Math.round(py + TILE - (spr.height - 6) * k - hop), spr.width * k, spr.height * k);
+  if (size === 1) putSprite(ctx, spr, px, Math.round(py + TILE - SPRITE_H + 6 - hop));
+  else putSprite(ctx, spr, Math.round(px + TILE / 2 - (SPRITE_W * k) / 2), Math.round(py + TILE - (SPRITE_H - 6) * k - hop), k);
 }
 
 export function isSolid(map: FieldMap, x: number, y: number): boolean {

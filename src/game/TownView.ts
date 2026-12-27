@@ -1,4 +1,4 @@
-import { getSprite } from '../engine/Sprite';
+import { SPRITE_H, getSprite, putSprite } from '../engine/Sprite';
 import { sizeOf, type Area } from './data';
 import { type FieldMap, TILE, drawFigure, drawGate, drawTall } from './Field';
 import { type MonsterData, speciesOf } from './Monster';
@@ -206,7 +206,7 @@ export class TownView {
       if (area) {
         const sp = speciesOf({ species: area.boss.species });
         const spr = getSprite(sp.model, sp.color, { dx: -1, dy: 1 }, { kind: 'idle', time }, sp.tints, sp.variant);
-        if (spr) ctx.drawImage(row!.known ? spr : shadowOf(spr), Math.round(mid + 236), Math.round(SCENE_H - spr.height * 1.35 + 2), spr.width * 1.35, spr.height * 1.35);
+        if (spr) putSprite(ctx, row!.known ? spr : shadowOf(spr), Math.round(mid + 236), Math.round(SCENE_H - SPRITE_H * 1.35 + 2), 1.35);
       }
     } else {
       if (this.cur.id === 'arena') paintArena(ctx, mid + 130, SCENE_H - 14, time);

@@ -62,8 +62,10 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
 .battle-status .st.hl { border-color: #ffe070; background: rgba(255,224,112,0.08); }
 .battle-status .st.low { color: #ffb040; }
 .battle-status .st.dead { color: #f05050; }
-.battle-status .pt { width: min(3.2em, 24%); image-rendering: pixelated; flex: none; }
-.battle-status .info { flex: 1; min-width: 0; }
+.battle-status .pt { width: min(3.2em, 24%); aspect-ratio: 48 / 60; position: relative; flex: none; }
+/* (its picture is 88 x 100 for a place of 48 x 60: 20 more on either side and 24 below) */
+.battle-status .pt canvas { position: absolute; width: 183.333%; left: -41.667%; bottom: -40%; image-rendering: pixelated; pointer-events: none; }
+.battle-status .info { flex: 1; min-width: 0; position: relative; }
 .battle-status .nm { white-space: nowrap; overflow: hidden; }
 .battle-status .ln { display: flex; gap: 0.3em; }
 .battle-status .ln b { margin-right: 0.6em; min-width: 1.8em; text-align: right; }

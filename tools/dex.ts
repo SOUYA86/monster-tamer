@@ -1,7 +1,7 @@
 // The monster list page (tools/dex.html): built from the game's own data and voxel models.
 // Bundled by tools/build-dex.mjs into one inline script; not part of the game.
 import { AREAS, ELEMENT_NAME, FAMILY_NAME, FAMILY_RECIPES, SECRETS, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, needOf, TRAITS, TRAIT_EVOLVE, VARIANTS, SIZE_MULT, SIZE_NAME, kitMax, sizeOf, LEARN, STAT_NAME as LSTAT, resistOf, speciesSet, type Element, type Family, type Species } from '../src/game/data';
-import { getSprite } from '../src/engine/Sprite';
+import { fitSprite, getSprite } from '../src/engine/Sprite';
 
 const EL: Record<Element, string> = ELEMENT_NAME;
 const STAT_KEYS = ['hp', 'mp', 'atk', 'def', 'agi', 'wis'] as const;
@@ -51,9 +51,9 @@ const tag = (sp: Species) => (sp.variant ? `<span class="vt" style="--vc:${VAR[s
 function paint(c: HTMLCanvasElement, sp: Species): void {
   const s = getSprite(sp.model, sp.color, { dx: 1, dy: 1 }, { kind: 'still' }, sp.tints, sp.variant);
   if (!s) return;
-  c.width = s.width;
-  c.height = s.height;
-  c.getContext('2d')!.drawImage(s, 0, 0);
+  c.width = 48;
+  c.height = 68;
+  fitSprite(c, s);
   const k = [1, 1, 1.2, 1.35][sizeOf(sp)];
   c.style.setProperty('--k', String(k));
 }

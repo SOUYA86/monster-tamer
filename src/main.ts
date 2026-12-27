@@ -18,7 +18,7 @@ import { BattleScene, ranchShare, wait } from './game/BattleScene';
 import { arenaKinds, arenaTeam, boutLevel, isBigBout, restAfter } from './game/Arena';
 import { block, confirm, fitPanel, hideMessage, menu, panel, say, uiBusy, uiKey, type MenuItem } from './game/Ui';
 import { isMuted, music, setMuted, sfx, sound, unlockAudio } from './game/Sfx';
-import { getSprite, tickWarm, warm, warmLeft } from './engine/Sprite';
+import { SPRITE_H, SPRITE_W, fitSprite, getSprite, putSprite, tickWarm, warm, warmLeft } from './engine/Sprite';
 
 // The game: title, field, town services and battles, wired together.
 
@@ -657,7 +657,7 @@ function areaDetail(box: HTMLElement, land: Area): void {
 function paintIcon(c: HTMLCanvasElement, id: string): void {
   const sp = speciesOf({ species: id });
   const spr = getSprite(sp.model, sp.color, { dx: 1, dy: 1 }, { kind: 'still' }, sp.tints, sp.variant);
-  if (spr) c.getContext('2d')!.drawImage(spr, 0, 0, c.width, c.height);
+  if (spr) fitSprite(c, spr);
 }
 
 async function setOut(land: Area): Promise<void> {
@@ -1386,9 +1386,7 @@ function paintPortrait(port: HTMLCanvasElement, m: MonsterData, dx = 1): void {
   const spr = getSprite(sp.model, sp.color, { dx, dy: 1 }, { kind: 'still' }, sp.tints, sp.variant);
   port.width = 96;
   port.height = 136;
-  const c = port.getContext('2d')!;
-  c.imageSmoothingEnabled = false;
-  if (spr) c.drawImage(spr, 0, 0, 96, 136);
+  if (spr) fitSprite(port, spr);
 }
 
 // Something learned while it has no room: the player picks one to forget (or gives up the new one).
@@ -1757,9 +1755,7 @@ function drawField(time: number): void {
         draw: () => {
           const spr = getSprite(o.model!, o.color!, { dx: 0, dy: 1 }, { kind: 'idle', time }, o.tints, o.fx);
           if (!spr) return;
-          const w = spr.width * scale;
-          const h = spr.height * scale;
-          ctx.drawImage(spr, px + TILE / 2 - w / 2, py + TILE - h + 6 * scale, w, h);
+          putSprite(ctx, spr, px + TILE / 2 - (SPRITE_W / 2) * scale, py + TILE - (SPRITE_H - 6) * scale, scale);
         },
       });
     }
@@ -1864,7 +1860,7 @@ function drawTitle(time: number): void {
     const spr = getSprite(m, c, { dx: i < 3 ? 1 : -1, dy: 1 }, { kind: 'idle', time: time + i * 200 });
     if (!spr) return;
     const x = W / 2 - 280 + i * 110;
-    ctx.drawImage(spr, x - 48, 360, 96, 136);
+    putSprite(ctx, spr, x - 48, 360, 2);
   });
   ctx.textAlign = 'center';
   ctx.font = 'bold 54px "DotGothic16", monospace';

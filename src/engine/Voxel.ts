@@ -31,7 +31,6 @@ let HALF_Y = NY / 2;
 let CELLS = NX * NY * NZ;
 
 const PIXELS = 24 * PLAIN;
-let WIDTH = PIXELS; // of the picture
 
 // Runs `f` with a wider grid and picture, so that a long one seen from the side keeps its tail (and its wings, spread).
 // A model is built, posed and drawn all in one grid or all in the other: see Voxels.wide.
@@ -40,13 +39,33 @@ export function inWideGrid<T>(f: () => T, res = PLAIN): T {
   const set = (units: number, r: number) => {
     RES = r;
     NX = NY = units * r;
-    NZ = 28 * r;
-    WIDTH = units * PLAIN;
+    NZ = (units > 24 ? 30 : 28) * r;
     HALF_X = HALF_Y = NX / 2;
     CELLS = NX * NY * NZ;
   };
   set(36, res);
   try { return f(); } finally { set(24, PLAIN); }
+}
+// The room a figure is posed in: wider and higher than the one its parts are made in, and with some below the
+// ground, so that nothing of it is cut off however far it leans, reaches or leaps. (Posing puts it there, see
+// composePose; what looks at the posed figure is run by onStage.)
+interface Stage { across: number; high: number; below: number }
+export const BATTLE_STAGE: Stage = { across: 52, high: 57, below: 15 };
+export const FIELD_STAGE: Stage = { across: 40, high: 38, below: 6 };
+// The room there is around the 48 x 68 pixels that a figure on the map stands in, for what reaches out of them.
+export const MARGIN = { x: 20, top: 8, bottom: 24 };
+let LIFT = 0; // the cubes below the ground
+export function onStage<T>(stage: Stage, f: () => T): T {
+  const was = [NX, NZ];
+  const set = (x: number, z: number, lift: number) => {
+    NX = NY = x;
+    NZ = z;
+    HALF_X = HALF_Y = x / 2;
+    CELLS = NX * NY * NZ;
+    LIFT = lift;
+  };
+  set(stage.across * RES, stage.high * RES, stage.below * RES);
+  try { return f(); } finally { set(was[0], was[1], 0); }
 }
 // The rows a character's sprite has above its tile: the camera looks down, so a tall figure's head rises past the
 // top of a square image. (Items stay low, and square.)
@@ -120,16 +139,25 @@ export class Voxels {
     this.source = build;
   }
   private readonly source: ((m: Voxels) => void) | null;
-  private twins = new Map<number, Voxels>();
+  private twins = new Map<string, Voxels>();
   // The same model for the wider grid (only to be used inside inWideGrid), with what `more` adds to it the first time.
-  wide(more: (m: Voxels) => void): Voxels {
-    let twin = this.twins.get(RES);
-    if (!twin) this.twins.set(RES, (twin = new Voxels((m) => { this.source?.(m); more(m); })));
+  wide(more?: (m: Voxels) => void): Voxels {
+    const key = `${RES}${more ? '+' : ''}`;
+    let twin = this.twins.get(key);
+    if (!twin) this.twins.set(key, (twin = new Voxels((m) => { this.source?.(m); more?.(m); })));
     return twin;
   }
   // Lets go of the one of the finest cubes (some tens of megabytes).
   forget(): void {
-    this.twins.delete(4);
+    this.twins.delete('4+');
+  }
+  // Whether it does not fit in the plain grid (a long tail, wings): it is cut off at its sides or its top.
+  private isCut: boolean | null = null;
+  get cut(): boolean {
+    return (this.isCut ??= this.ready().parts.some((p) => {
+      const b = boundsOf(p);
+      return !!b && (b.i0 === 0 || b.j0 === 0 || b.i1 === NX - 1 || b.j1 === NY - 1 || b.k1 === NZ - 1);
+    }));
   }
 
   ready(): this {
@@ -676,12 +704,14 @@ export interface Guard {
 // the '*' entry), into one grid. Later parts overwrite earlier ones where they
 // overlap.
 // With `turn`, some of the parts are turned aside after that (a head toward the viewer): see Turn. With `guard`, the
-// figure takes up a stance over all this: see Guard.
-export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null, guard: Guard | null = null): Uint8Array {
+// figure takes up a stance over all this: see Guard. `staged`: into a roomier grid (see onStage).
+export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null, guard: Guard | null = null, staged: Stage | null = null): Uint8Array {
   const global = xform(pose['*'], [0, 0, 0]);
-  if (!turn && !guard && !global && model.parts.every((p) => !xform(pose[p.name], p.pivot))) return model.rest;
+  if (!staged && !turn && !guard && !global && model.parts.every((p) => !xform(pose[p.name], p.pivot))) return model.rest;
 
-  const out = new Uint8Array(CELLS);
+  const [OX, OY, OZ, low] = staged ? [staged.across * RES, staged.across * RES, staged.high * RES, staged.below * RES] : [NX, NY, NZ, 0];
+  const MX = OX / 2, MY = OY / 2;
+  const out = new Uint8Array(OX * OY * OZ);
   const at: Vec3 = [0, 0, 0];
   // (turns and stances are reckoned in plain cubes, 2 to a unit)
   const F = PLAIN / RES;
@@ -691,7 +721,7 @@ export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null,
     const turned = turn && turn.parts.test(part.name) ? turn : null;
     const j = guard?.joints.get(part.name);
     const joint: Xform | null = j ? { c: [j.c[0] * RES, j.c[1] * RES, j.c[2] * RES], t: [0, 0, 0], s: [1, 1, 1], r: j.r } : null;
-    if (!local && !global && !turned && !guard) {
+    if (!staged && !local && !global && !turned && !guard) {
       for (let n = 0; n < CELLS; n++) if (part.cells[n]) out[n] = part.cells[n];
       continue;
     }
@@ -725,19 +755,19 @@ export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null,
         for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p[i] - G); hi[i] = Math.max(hi[i], p[i] + G); }
       }
     }
-    const i0 = Math.max(0, Math.floor(lo[0] + HALF_X) - 1);
-    const i1 = Math.min(NX - 1, Math.ceil(hi[0] + HALF_X) + 1);
-    const j0 = Math.max(0, Math.floor(lo[1] + HALF_Y) - 1);
-    const j1 = Math.min(NY - 1, Math.ceil(hi[1] + HALF_Y) + 1);
-    const k0 = Math.max(0, Math.floor(lo[2]) - 1);
-    const k1 = Math.min(NZ - 1, Math.ceil(hi[2]) + 1);
+    const i0 = Math.max(0, Math.floor(lo[0] + MX) - 1);
+    const i1 = Math.min(OX - 1, Math.ceil(hi[0] + MX) + 1);
+    const j0 = Math.max(0, Math.floor(lo[1] + MY) - 1);
+    const j1 = Math.min(OY - 1, Math.ceil(hi[1] + MY) + 1);
+    const k0 = Math.max(0, Math.floor(lo[2]) + low - 1);
+    const k1 = Math.min(OZ - 1, Math.ceil(hi[2]) + low + 1);
     // Where the middle of a cube of the posed figure was in the part (in cubes of its grid).
     // (one point, moved about in place: this is run for every cube of every part of every frame)
     const from = (x: number, y: number, z: number): Vec3 => {
       let p = at;
-      p[0] = x - HALF_X;
-      p[1] = y - HALF_Y;
-      p[2] = z;
+      p[0] = x - MX;
+      p[1] = y - MY;
+      p[2] = z - low;
       if (guard) {
         p[0] *= F; p[1] *= F; p[2] *= F;
         guard.back(p);
@@ -764,7 +794,7 @@ export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null,
             const sk = Math.floor(p[2]);
             if (si < 0 || sj < 0 || sk < 0 || si >= NX || sj >= NY || sk >= NZ) continue;
             const mat = part.cells[(sk * NY + sj) * NX + si];
-            if (mat) out[(k * NY + j) * NX + i] = mat;
+            if (mat) out[(k * OY + j) * OX + i] = mat;
           }
         }
       }
@@ -785,7 +815,7 @@ export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null,
           if (!state) continue;
           if (state === 2) {
             const mat = part.cells[(Math.floor(p[2]) * NY + Math.floor(p[1])) * NX + Math.floor(p[0])];
-            for (let c = k; c < k + BLOCK; c++) for (let b2 = j; b2 < j + BLOCK; b2++) out.fill(mat, (c * NY + b2) * NX + i, (c * NY + b2) * NX + i + BLOCK);
+            for (let c = k; c < k + BLOCK; c++) for (let b2 = j; b2 < j + BLOCK; b2++) out.fill(mat, (c * OY + b2) * OX + i, (c * OY + b2) * OX + i + BLOCK);
             continue;
           }
           // (within a block the way back is as good as straight: worked out from its middle and three points beside it)
@@ -801,7 +831,7 @@ export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null,
             const sk = Math.floor(z + az * du + bz * dv + cz * dw);
             if (si < 0 || sj < 0 || sk < 0 || si >= NX || sj >= NY || sk >= NZ) continue;
             const mat = part.cells[(sk * NY + sj) * NX + si];
-            if (mat) out[((k + w) * NY + j + v) * NX + i + u] = mat;
+            if (mat) out[((k + w) * OY + j + v) * OX + i + u] = mat;
           }
         }
       }
@@ -956,7 +986,7 @@ function trace(cells: Uint8Array, o: number[], d: number[], box: number[]): Hit 
   else if (entryAxis === 1) ny = -(s1 || 1);
   else nz = -(s2 || 1);
   let t = t0;
-  for (let n = 0; n < 110 * RES; n++) {
+  for (let n = 0; n < 150 * RES; n++) {
     const mat = cells[(c2 * NY + c1) * NX + c0];
     if (mat) return { mat, t, nx, ny, nz, ci: c0, cj: c1, ck: c2 };
     if (n0 <= n1 && n0 <= n2) {
@@ -1030,7 +1060,7 @@ const NEARBY = 46;
 const AIM = 9;
 export interface View { zoom: number }
 // The picture it gives, in plain pixels: rows above the ground's middle and below it, and the breadth.
-export const BATTLE_PIC = { above: 74, below: 20, across: 88 };
+export const BATTLE_PIC = { above: 104, below: 30, across: 132 };
 
 // Where a posed figure lies in the picture, without drawing it: left and right of the middle, above and below its ground.
 export function cellsExtent(cells: Uint8Array, facing: Facing): { x0: number; x1: number; top: number; bottom: number } {
@@ -1039,13 +1069,15 @@ export function cellsExtent(cells: Uint8Array, facing: Facing): { x0: number; x1
   const D = NEARBY * RES, C = AIM * RES;
   let x0 = Infinity, x1 = -Infinity, top = -Infinity, bottom = Infinity;
   let n = 0;
+  let ground = LIFT;
   for (let k = 0; k < NZ; k++) {
     for (let j = 0; j < NY; j++) {
       for (let i = 0; i < NX; i++, n++) {
         if (!cells[n]) continue;
+        if (k < ground) ground = k;
         const x = i + 0.5 - HALF_X, y = j + 0.5 - HALF_Y;
         const f = sy * x + cy * y;
-        const h = k + 0.5 - C;
+        const h = k - ground + 0.5 - C;
         const m = (D / (D + f * ce - h * se)) * (PLAIN / RES);
         const u = (cy * x - sy * y) * m;
         const v = (f * se + h * ce) * m + AIM * PLAIN * ce;
@@ -1060,14 +1092,16 @@ export function cellsExtent(cells: Uint8Array, facing: Facing): { x0: number; x1
 }
 
 // Draws a grid for one heading (components -1..1; (0, 1) is "down", i.e.
-// toward the viewer) into a TILE_SIZE canvas, tinted by the monster's color. `headroom` and `footroom` are rows
-// added above and below the square. With `shadow`, the floor under the figure is darkened where it stands (or
+// toward the viewer) into a picture of the 48 x 68 pixels it stands in and MARGIN around them, tinted by the monster's
+// color. With `shadow`, the floor under the figure is darkened where it stands (or
 // hovers) over it. `broad` draws it that many times as broad (and the picture with it). With `view`, it is seen by the
 // camera of a battle, in `zoom` pixels to a plain one.
-export interface Picture { width: number; height: number; data: Uint8ClampedArray<ArrayBuffer> }
-export function renderCells(cells: Uint8Array, base: string, facing: Facing, tints?: Record<string, string>, headroom = 0, footroom = 0, shadow = false, broad = 1, view: View | null = null): Picture {
+export interface Picture { width: number; height: number; data: Uint8ClampedArray<ArrayBuffer>; painted: Painted }
+// What of it the figure takes up, in shares of its width and height.
+export interface Painted { x0: number; x1: number; y0: number; y1: number }
+export function renderCells(cells: Uint8Array, base: string, facing: Facing, tints?: Record<string, string>, shadow = false, broad = 1, view: View | null = null): Picture {
   const zoom = view?.zoom ?? 1;
-  const across = Math.round(((view ? BATTLE_PIC.across : WIDTH) * broad * zoom) / 2) * 2;
+  const across = Math.round(((view ? BATTLE_PIC.across : PIXELS + 2 * MARGIN.x) * broad * zoom) / 2) * 2;
   const fx = Math.sign(facing.dx);
   const fy = Math.sign(facing.dy);
   // Map "down" is toward the camera, which is model -y.
@@ -1079,22 +1113,20 @@ export function renderCells(cells: Uint8Array, base: string, facing: Facing, tin
   const D = NEARBY * RES;
   const palette = { ...paletteFor(base), ...tints };
 
-  const rows = view ? Math.round((BATTLE_PIC.above + BATTLE_PIC.below) * zoom) : PIXELS + headroom + footroom;
+  const rows = view ? Math.round((BATTLE_PIC.above + BATTLE_PIC.below) * zoom) : PIXELS + HEADROOM + MARGIN.top + MARGIN.bottom;
   const color: Array<Rgb | null> = new Array(across * rows).fill(null);
   const depth = new Array<number>(across * rows).fill(Infinity);
   const made = new Map<number, Rgb>();
   // The floor in the figure's shade: what lies straight under any part of it.
   const shaded = new Uint8Array(across * rows);
   let foot: Uint8Array | null = null;
-  if (shadow) {
-    foot = new Uint8Array(NX * NY);
-    for (let n = 0; n < CELLS; n++) if (cells[n]) foot[n % (NX * NY)] = 1;
-  }
+  if (shadow) foot = new Uint8Array(NX * NY);
   const box = [NX, NY, NZ, 0, 0, 0];
   for (let k = 0, n = 0; k < NZ; k++) {
     for (let j = 0; j < NY; j++) {
       for (let i = 0; i < NX; i++, n++) {
         if (!cells[n]) continue;
+        if (foot) foot[j * NX + i] = 1;
         if (i < box[0]) box[0] = i;
         if (i >= box[3]) box[3] = i + 1;
         if (j < box[1]) box[1] = j;
@@ -1104,6 +1136,8 @@ export function renderCells(cells: Uint8Array, base: string, facing: Facing, tin
       }
     }
   }
+  // (what would sink into the ground, rolling over or leaning low, is set on top of it instead)
+  const ground = Math.min(LIFT, box[2]);
   const under = (x: number, y: number): boolean => {
     const i = Math.floor(x);
     const j = Math.floor(y);
@@ -1113,7 +1147,7 @@ export function renderCells(cells: Uint8Array, base: string, facing: Facing, tin
   for (let py = 0; py < rows; py++) {
     for (let px = 0; px < across; px++) {
       const u = view ? ((px + 0.5 - across / 2) / (broad * zoom)) * (RES / PLAIN) : (px + 0.5 - across / 2) / broad;
-      const v = view ? ((BATTLE_PIC.above * zoom - py - 0.5) / zoom) * (RES / PLAIN) : GROUND_ROW + headroom - py;
+      const v = view ? ((BATTLE_PIC.above * zoom - py - 0.5) / zoom) * (RES / PLAIN) : GROUND_ROW + HEADROOM + MARGIN.top - py;
       // Ray from far in front of the model, heading into the scene (world
       // space), rotated into the model's own frame.
       const t = -60 * RES;
@@ -1133,13 +1167,13 @@ export function renderCells(cells: Uint8Array, base: string, facing: Facing, tin
         dwy = ce + (up * se) / D;
         dwz = -se + (up * ce) / D;
       }
-      const o = [cy * wx + sy * wy + HALF_X, -sy * wx + cy * wy + HALF_Y, wz];
+      const o = [cy * wx + sy * wy + HALF_X, -sy * wx + cy * wy + HALF_Y, wz + ground];
       const d = [cy * dwx + sy * dwy, -sy * dwx + cy * dwy, dwz];
       const hit = trace(cells, o, d, box);
       if (!hit) {
         if (foot && d[2] < 0) {
           // Where this ray meets the floor.
-          const s = -o[2] / d[2];
+          const s = (ground - o[2]) / d[2];
           const gx = o[0] + d[0] * s;
           const gy = o[1] + d[1] * s;
           if (under(gx, gy) && under(gx - 1, gy) && under(gx + 1, gy) && under(gx, gy - 1) && under(gx, gy + 1)) shaded[py * across + px] = 1;
@@ -1182,8 +1216,16 @@ export function renderCells(cells: Uint8Array, base: string, facing: Facing, tin
   }
 
   const data = new Uint8ClampedArray(across * rows * 4);
+  const px = { x0: across, x1: 0, y0: rows, y1: 0 };
   for (let i = 0; i < across * rows; i++) {
     const c = finalColor[i];
+    if (c) {
+      const x = i % across, y = (i - x) / across;
+      if (x < px.x0) px.x0 = x;
+      if (x >= px.x1) px.x1 = x + 1;
+      if (y < px.y0) px.y0 = y;
+      px.y1 = y + 1;
+    }
     if (!c) {
       if (shaded[i]) data[i * 4 + 3] = 96;
       continue;
@@ -1193,13 +1235,18 @@ export function renderCells(cells: Uint8Array, base: string, facing: Facing, tin
     data[i * 4 + 2] = c[2];
     data[i * 4 + 3] = 255;
   }
-  return { width: across, height: rows, data };
+  return { width: across, height: rows, data, painted: { x0: px.x0 / across, x1: px.x1 / across, y0: px.y0 / rows, y1: px.y1 / rows } };
 }
 
+const PAINTED = new WeakMap<HTMLCanvasElement, Painted>();
+export function paintedOf(c: HTMLCanvasElement): Painted {
+  return PAINTED.get(c) ?? { x0: 0, x1: 1, y0: 0, y1: 1 };
+}
 export function toCanvas(p: Picture): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = p.width;
   canvas.height = p.height;
+  PAINTED.set(canvas, p.painted);
   canvas.getContext('2d')?.putImageData(new ImageData(p.data, p.width, p.height), 0, 0);
   return canvas;
 }
