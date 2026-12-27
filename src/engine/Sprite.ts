@@ -1,6 +1,7 @@
-import { HEADROOM, type Pose, type Turn, type Voxels, bendBody, turnHead, twistNeck, cellsExtent, composePose, inWideGrid, renderCells } from './Voxel';
+import { HEADROOM, type Guard, type Pose, type Turn, type Voxels, bendBody, turnHead, twistNeck, cellsExtent, composePose, inWideGrid, renderCells } from './Voxel';
 import { MODELS } from './Models';
 import type { Facing } from './Color';
+import { stanceOf, styleOf } from './Stance';
 
 // Plays the voxel models' own idle and attack motions (Models.ts), drawn once per frame and kept.
 // A sprite is 48 px wide and 48 + HEADROOM tall; its feet stand 6 px above the bottom edge.
@@ -107,6 +108,16 @@ function lookAtYou(name: string, m: Voxels, facing: Facing, broad: number): Turn
   }
 }
 
+// A wild one's figure in battle: in its stance (which it mostly gives up while it strikes), and looking at you.
+const guards = new Map<string, Guard | null>();
+function inBattle(name: string, m: Voxels, pose: Pose, facing: Facing, broad: number, strike = -1): Uint8Array {
+  const w = strike < 0 ? 1 : Math.max(0.4, 1 - strike / 0.2, (strike - 0.75) / 0.25);
+  const key = `${name}|${w.toFixed(2)}|${facing.dx}`;
+  let guard = guards.get(key);
+  if (guard === undefined) guards.set(key, (guard = stanceOf(m, styleOf(name, m), Math.min(1, w), facing.dx !== 0)));
+  return composePose(m, pose, lookAtYou(name, m, facing, broad), guard);
+}
+
 // The painted part of a model's picture, at rest, from the given side: its width and height, and how far its middle
 // lies to the right of the picture's, and how far it reaches below the ground's middle (what is nearer is lower).
 const extentCache = new Map<string, { w: number; h: number; off: number; low: number }>();
@@ -123,7 +134,7 @@ export function extent(name: string, facing: Facing): { w: number; h: number; of
         const at = [0, 4, 8].map((k) => {
           const pk = `${name}|idle${k}|1.00${facing.dx},${facing.dy}`;
           let posed = poseCache.get(pk);
-          if (!posed) poseCache.set(pk, (posed = composePose(m, m.idle(k / IDLE_FRAMES), lookAtYou(name, m, facing, 1))));
+          if (!posed) poseCache.set(pk, (posed = inBattle(name, m, m.idle(k / IDLE_FRAMES), facing, 1)));
           return cellsExtent(posed, facing);
         });
         const x0 = Math.min(...at.map((e) => e.x0));
@@ -236,7 +247,7 @@ export function getSprite(name: string, color: string, facing: Facing, motion: M
       let posed = poseCache.get(pk);
       if (!posed) {
         const pose = motion.kind === 'idle' ? m.idle(frame / IDLE_FRAMES) : motion.kind === 'walk' ? walkPose(m, frame / WALK_FRAMES) : m.attack(frame / (ATTACK_FRAMES - 1));
-        posed = composePose(m, pose, big ? lookAtYou(name, m, facing, broad) : null);
+        posed = big ? inBattle(name, m, pose, facing, broad, motion.kind === 'attack' ? frame / (ATTACK_FRAMES - 1) : -1) : composePose(m, pose);
         poseCache.set(pk, posed);
         if (poseCache.size > 300) poseCache.delete(poseCache.keys().next().value!);
       }

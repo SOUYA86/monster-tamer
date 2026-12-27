@@ -169,13 +169,14 @@ export class BattleScene {
     return { dx: 1, dy: SIDEWAYS.has(kind) ? 0 : 1 };
   }
 
-  // How large a big one is drawn (0: as a plain one).
+  // How large a big one is drawn (0: as a plain one), and how many times as broad.
   private build(b: Battler): { scale: number; broad: number } {
     const z = sizeNo(b);
-    if (z < 2) return { scale: 0, broad: 0 };
+    if (z < 2) return { scale: 0, broad: 1 };
     const at = this.stance(b);
-    const { w, h } = extent(speciesOf(b.data).model, at);
-    const scale = Math.min(9, BIG_HEIGHT[z] / h, BIG_WIDTH[z] / w);
+    const { w, h, low } = extent(speciesOf(b.data).model, at);
+    // (one that hovers must not rise into the window above)
+    const scale = Math.min(9, BIG_HEIGHT[z] / h, (BIG_HEIGHT[z] * 1.12) / (h - low), BIG_WIDTH[z] / w);
     const most = BROADEST[at.dy === 0 ? 'side' : at.dx ? 'half' : 'front'];
     return { scale, broad: Math.round(Math.max(1, Math.min(most, BIG_WIDTH[z] / (w * scale))) * 20) / 20 };
   }
@@ -453,7 +454,7 @@ export class BattleScene {
         if (k < 0.18) white = Math.floor(k * 40) % 2 ? 1 : 0;
         else {
           const f = (k - 0.18) / 0.82;
-          tilt = f * (broad ? 0.08 : 0.5) * (b.index % 2 ? -1 : 1);
+          tilt = f * (sizeNo(b) > 1 ? 0.08 : 0.5) * (b.index % 2 ? -1 : 1);
           squash = 1 - f * 0.92;
           alpha *= 1 - f * 0.6;
         }
@@ -466,7 +467,7 @@ export class BattleScene {
       if (k >= 1) this.riseAt.delete(b);
       else {
         const f = 1 - Math.pow(clamp01((k - 0.25) / 0.55), 2) * (3 - 2 * clamp01((k - 0.25) / 0.55));
-        tilt = f * (broad ? 0.08 : 0.5) * (b.index % 2 ? -1 : 1);
+        tilt = f * (sizeNo(b) > 1 ? 0.08 : 0.5) * (b.index % 2 ? -1 : 1);
         squash = 1 - f * 0.92;
         if (k > 0.8) squash = 1 + Math.sin(((k - 0.8) / 0.2) * Math.PI) * 0.08;
         else if (k < 0.3) dx += Math.sin(time / 20) * 4;
@@ -512,6 +513,8 @@ export class BattleScene {
     ctx.imageSmoothingEnabled = false;
     ctx.translate(footX, footY);
     if (tilt) ctx.rotate(tilt);
+    // (those on the right turn toward the middle, as those on the left do)
+    if (b.side === 'enemy' && sizeNo(b) < 2 && x > W / 2 + 1) ctx.scale(-1, 1);
     const filters: string[] = [];
     if (white) filters.push('brightness(0) invert(1)');
     else if (dark > 0) filters.push(`brightness(${(1 - dark).toFixed(2)})`);

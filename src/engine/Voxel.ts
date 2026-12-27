@@ -86,6 +86,8 @@ interface Part {
   bounds: { i0: number; i1: number; j0: number; j1: number; k0: number; k1: number } | null;
 }
 
+export interface Outline { name: string; pivot: Vec3; lo: Vec3; hi: Vec3; mid: Vec3; count: number }
+
 export class Voxels {
   readonly parts: Part[] = [];
   // Called with a phase in [0, 1) -- looped -- for the always-on idle motion,
@@ -126,6 +128,21 @@ export class Voxels {
       build(this);
     }
     return this;
+  }
+
+  // What the model is made of, in units: each part's joint, its bounds, its middle and how many cubes it has.
+  private outline: Outline[] | null = null;
+  shape(): Outline[] {
+    return (this.outline ??= this.ready().parts.flatMap((p) => {
+      const b = boundsOf(p);
+      if (!b) return [];
+      let n = 0, x = 0, y = 0, z = 0;
+      for (let k = b.k0; k <= b.k1; k++) for (let j = b.j0; j <= b.j1; j++) for (let i = b.i0; i <= b.i1; i++) {
+        if (p.cells[this.index(i, j, k)]) { n++; x += i; y += j; z += k; }
+      }
+      const at = (i: number, j: number, k: number): Vec3 => [(i - HALF_X) / RES, (j - HALF_Y) / RES, k / RES];
+      return [{ name: p.name, pivot: p.pivot.map((v) => v / RES) as Vec3, lo: at(b.i0, b.j0, b.k0), hi: at(b.i1 + 1, b.j1 + 1, b.k1 + 1), mid: at(x / n + 0.5, y / n + 0.5, z / n + 0.5), count: n }];
+    }));
   }
 
   private newPart(name: string, pivot: Vec3): Part {
@@ -528,15 +545,14 @@ function forward(x: Xform, p: Vec3): Vec3 {
   ];
 }
 
-function inverse(x: Xform, p: Vec3): Vec3 {
-  const d: Vec3 = [p[0] - x.c[0] - x.t[0], p[1] - x.c[1] - x.t[1], p[2] - x.c[2] - x.t[2]];
+function inverse(x: Xform, p: Vec3, out?: Vec3): Vec3 {
+  const d0 = p[0] - x.c[0] - x.t[0], d1 = p[1] - x.c[1] - x.t[1], d2 = p[2] - x.c[2] - x.t[2];
   const r = x.r; // transpose to undo the rotation
-  const u: Vec3 = [
-    r[0] * d[0] + r[3] * d[1] + r[6] * d[2],
-    r[1] * d[0] + r[4] * d[1] + r[7] * d[2],
-    r[2] * d[0] + r[5] * d[1] + r[8] * d[2],
-  ];
-  return [x.c[0] + u[0] / x.s[0], x.c[1] + u[1] / x.s[1], x.c[2] + u[2] / x.s[2]];
+  out ??= [0, 0, 0]; // (which may be p itself)
+  out[0] = x.c[0] + (r[0] * d0 + r[3] * d1 + r[6] * d2) / x.s[0];
+  out[1] = x.c[1] + (r[1] * d0 + r[4] * d1 + r[7] * d2) / x.s[1];
+  out[2] = x.c[2] + (r[2] * d0 + r[5] * d1 + r[8] * d2) / x.s[2];
+  return out;
 }
 
 // Turning part of a figure to its right side (toward the viewer, when it is seen heading to the right): the parts it
@@ -602,19 +618,31 @@ export function bendBody(parts: RegExp, y0: number, len: number, angle: number):
   };
 }
 
+// A stance (see Stance.ts): some joints turned (about a point given in units), after the part's own motion, and then the
+// whole figure bent, leant and turned: where a point goes, and where it was before.
+export interface Guard {
+  joints: Map<string, { c: Vec3; r: number[] }>;
+  forward: (p: Vec3) => Vec3;
+  back: (p: Vec3) => void; // (moves the point given)
+}
+
 // Merges a model's parts, each moved by its entry in `pose` (and everything by
 // the '*' entry), into one grid. Later parts overwrite earlier ones where they
 // overlap.
-// With `turn`, some of the parts are turned aside after that (a head toward the viewer): see Turn.
-export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null): Uint8Array {
+// With `turn`, some of the parts are turned aside after that (a head toward the viewer): see Turn. With `guard`, the
+// figure takes up a stance over all this: see Guard.
+export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null, guard: Guard | null = null): Uint8Array {
   const global = xform(pose['*'], [0, 0, 0]);
-  if (!turn && !global && model.parts.every((p) => !xform(pose[p.name], p.pivot))) return model.rest;
+  if (!turn && !guard && !global && model.parts.every((p) => !xform(pose[p.name], p.pivot))) return model.rest;
 
   const out = new Uint8Array(CELLS);
+  const at: Vec3 = [0, 0, 0];
   for (const part of model.parts) {
     const local = xform(pose[part.name], part.pivot);
     const turned = turn && turn.parts.test(part.name) ? turn : null;
-    if (!local && !global && !turned) {
+    const j = guard?.joints.get(part.name);
+    const joint: Xform | null = j ? { c: [j.c[0] * RES, j.c[1] * RES, j.c[2] * RES], t: [0, 0, 0], s: [1, 1, 1], r: j.r } : null;
+    if (!local && !global && !turned && !guard) {
       for (let n = 0; n < CELLS; n++) if (part.cells[n]) out[n] = part.cells[n];
       continue;
     }
@@ -628,6 +656,7 @@ export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null)
         for (const ck of [b.k0, b.k1 + 1]) {
           let p: Vec3 = [ci - HALF_X, cj - HALF_Y, ck];
           if (local) p = forward(local, p);
+          if (joint) p = forward(joint, p);
           if (global) p = forward(global, p);
           lo = [Math.min(lo[0], p[0]), Math.min(lo[1], p[1]), Math.min(lo[2], p[2])];
           hi = [Math.max(hi[0], p[0]), Math.max(hi[1], p[1]), Math.max(hi[2], p[2])];
@@ -636,6 +665,16 @@ export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null)
     }
     if (turned) {
       [lo, hi] = turned.reach(lo, hi);
+    }
+    if (guard) {
+      // (it bends: more than the corners must be asked)
+      const a = lo, b = hi;
+      lo = [Infinity, Infinity, Infinity];
+      hi = [-Infinity, -Infinity, -Infinity];
+      for (let q = 0; q < 63; q++) {
+        const p = guard.forward([a[0] + ((b[0] - a[0]) * (q % 3)) / 2, a[1] + ((b[1] - a[1]) * (Math.floor(q / 3) % 3)) / 2, a[2] + ((b[2] - a[2]) * Math.floor(q / 9)) / 6]);
+        for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p[i] - 0.5); hi[i] = Math.max(hi[i], p[i] + 0.5); }
+      }
     }
     const i0 = Math.max(0, Math.floor(lo[0] + HALF_X) - 1);
     const i1 = Math.min(NX - 1, Math.ceil(hi[0] + HALF_X) + 1);
@@ -646,10 +685,16 @@ export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null)
     for (let k = k0; k <= k1; k++) {
       for (let j = j0; j <= j1; j++) {
         for (let i = i0; i <= i1; i++) {
-          let p: Vec3 = [i + 0.5 - HALF_X, j + 0.5 - HALF_Y, k + 0.5];
-          if (global) p = inverse(global, p);
+          // (one point, moved about in place: this is run for every cube of every part of every frame)
+          let p = at;
+          p[0] = i + 0.5 - HALF_X;
+          p[1] = j + 0.5 - HALF_Y;
+          p[2] = k + 0.5;
+          if (guard) guard.back(p);
+          if (global) inverse(global, p, p);
           if (turned) p = turned.back(p);
-          if (local) p = inverse(local, p);
+          if (joint) inverse(joint, p, p);
+          if (local) inverse(local, p, p);
           const si = Math.floor(p[0] + HALF_X);
           const sj = Math.floor(p[1] + HALF_Y);
           const sk = Math.floor(p[2]);
@@ -753,7 +798,8 @@ function smoothNormal(cells: Uint8Array, hit: Hit): [number, number, number, num
 
 // Walks a ray (model-grid coordinates) through the cube grid and returns the
 // first filled cube, with the face it entered through.
-function trace(cells: Uint8Array, o: number[], d: number[]): Hit | null {
+// (`box` is what the filled cubes lie in, from its low corner to its high one: most rays miss it, and are done.)
+function trace(cells: Uint8Array, o: number[], d: number[], box: number[]): Hit | null {
   // (written out axis by axis, with no arrays made per ray: it is run for every pixel of every sprite)
   let tmin = -Infinity;
   let tmax = Infinity;
@@ -764,9 +810,9 @@ function trace(cells: Uint8Array, o: number[], d: number[]): Hit | null {
   const d0 = d[0];
   const d1 = d[1];
   const d2 = d[2];
-  const slab = (a: number, oa: number, da: number, size: number): boolean => {
-    if (Math.abs(da) < 1e-9) return oa >= 0 && oa < size;
-    let t1 = (0 - oa) / da;
+  const slab = (a: number, oa: number, da: number, from: number, size: number): boolean => {
+    if (Math.abs(da) < 1e-9) return oa >= from && oa < size;
+    let t1 = (from - oa) / da;
     let t2 = (size - oa) / da;
     if (t1 > t2) {
       const t = t1;
@@ -780,7 +826,7 @@ function trace(cells: Uint8Array, o: number[], d: number[]): Hit | null {
     tmax = Math.min(tmax, t2);
     return true;
   };
-  if (!slab(0, o0, d0, NX) || !slab(1, o1, d1, NY) || !slab(2, o2, d2, NZ)) return null;
+  if (!slab(0, o0, d0, box[0], box[3]) || !slab(1, o1, d1, box[1], box[4]) || !slab(2, o2, d2, box[2], box[5])) return null;
   if (tmin > tmax) return null;
 
   const t0 = tmin + 1e-6;
@@ -916,6 +962,20 @@ export function renderCells(cells: Uint8Array, base: string, facing: Facing, tin
     foot = new Uint8Array(NX * NY);
     for (let n = 0; n < CELLS; n++) if (cells[n]) foot[n % (NX * NY)] = 1;
   }
+  const box = [NX, NY, NZ, 0, 0, 0];
+  for (let k = 0, n = 0; k < NZ; k++) {
+    for (let j = 0; j < NY; j++) {
+      for (let i = 0; i < NX; i++, n++) {
+        if (!cells[n]) continue;
+        if (i < box[0]) box[0] = i;
+        if (i >= box[3]) box[3] = i + 1;
+        if (j < box[1]) box[1] = j;
+        if (j >= box[4]) box[4] = j + 1;
+        if (k < box[2]) box[2] = k;
+        box[5] = k + 1;
+      }
+    }
+  }
   const under = (x: number, y: number): boolean => {
     const i = Math.floor(x);
     const j = Math.floor(y);
@@ -936,7 +996,7 @@ export function renderCells(cells: Uint8Array, base: string, facing: Facing, tin
       const dwz = -se;
       const o = [cy * wx + sy * wy + HALF_X, -sy * wx + cy * wy + HALF_Y, wz];
       const d = [sy * dwy, cy * dwy, dwz];
-      const hit = trace(cells, o, d);
+      const hit = trace(cells, o, d, box);
       if (!hit) {
         if (foot) {
           // Where this ray meets the floor.
