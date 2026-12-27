@@ -1,5 +1,5 @@
 // How large the models are (see bulk and extent in Sprite.ts). Made by tools/build-sizes.mjs: do not change it by hand.
-// made from 52d97dfc18c3552f
+// made from 0df7ddc94880441c
 export const BULKS: Record<string, number> = {
   'acorn': 1524,
   'akaname': 988,

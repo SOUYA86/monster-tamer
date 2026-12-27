@@ -31,7 +31,7 @@ export const ITEMS: Record<string, Item> = {
   ether: { id: 'ether', name: 'まりょくのしずく', price: 90, desc: 'MPを 30ほど かいふくする', field: true, battle: true, target: 'ally', effect: { kind: 'mp', amount: 30 } },
   antidote: { id: 'antidote', name: 'どくけしそう', price: 8, desc: '毒を なおす', field: false, battle: true, target: 'ally', effect: { kind: 'cure', status: 'poison' } },
   bell: { id: 'bell', name: 'めざめのすず', price: 15, desc: 'ねむりから さます', field: false, battle: true, target: 'ally', effect: { kind: 'cure', status: 'sleep' } },
-  panacea: { id: 'panacea', name: 'まんのうぐすり', price: 40, desc: '毒・眠り・まひ・こんらん・ふうじを ぜんぶ なおす', field: false, battle: true, target: 'ally', effect: { kind: 'cure', status: 'all' } },
+  panacea: { id: 'panacea', name: 'ばんのうやく', price: 40, desc: '毒・眠り・まひ・こんらん・ふうじを ぜんぶ なおす', field: false, battle: true, target: 'ally', effect: { kind: 'cure', status: 'all' } },
   shard: { id: 'shard', name: 'いのちのかけら', price: 160, desc: '力つきた なかまを HP半分で 生きかえらせる', field: true, battle: true, target: 'ally', effect: { kind: 'revive', ratio: 0.5 } },
   feather: { id: 'feather', name: 'かえりのはね', price: 25, desc: 'フィールドから 町へ もどる', field: true, battle: false, target: 'none', effect: { kind: 'return' } },
   whistle: { id: 'whistle', name: 'よびこのふえ', price: 40, desc: 'その場に まものを よびよせて すぐに たたかう', field: true, battle: false, target: 'none', effect: { kind: 'road', does: 'call', steps: 0 } },

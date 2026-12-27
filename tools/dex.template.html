@@ -86,18 +86,18 @@ footer{color:var(--dim);font-size:13px;text-align:center;padding:0 16px 32px}
 <header class="band">
   <div class="in">
     <h1>モンスター一覧</h1>
-    <p class="lead">ぜんぶで <b id="total">752</b> 種。原種 <b id="nbase">419</b> 種と、炎・雪・雷・毒・闇・光・鋼・巨・風の どれかを まとった 変種 <b id="nvar">333</b> 種。カードを えらぶと 能力・とくぎ・体質・すみか・配合が 見られます。</p>
+    <p class="lead">ぜんぶで <b id="total">752</b> 種。原種 <b id="nbase">419</b> 種と、炎・雪・雷・毒・闇・光・鋼・巨・風の どれかを まとった 変種 <b id="nvar">333</b> 種。カードを えらぶと 能力・特技・体質・すみか・配合が 見られます。</p>
     <div id="hero" aria-label="原種の モンスターたち"></div>
   </div>
 </header>
 <div class="bar">
   <div class="in">
-    <input id="q" type="search" placeholder="名前・とくぎで さがす" aria-label="名前・とくぎで さがす">
+    <input id="q" type="search" placeholder="名前・特技で さがす" aria-label="名前・特技で さがす">
     <select id="fam" aria-label="系統"><option value="">すべての系統</option></select>
     <select id="var" aria-label="すがた"><option value="">すべての すがた</option></select>
     <select id="rank" aria-label="ランク"><option value="">すべての★</option><option value="1">★1</option><option value="2">★2</option><option value="3">★3</option><option value="4">★4</option><option value="5">★5</option><option value="rare">配合だけの レア</option></select>
     <select id="size" aria-label="サイズ"><option value="">すべてのサイズ</option><option value="1">通常（1枠）</option><option value="2">大（2枠）</option><option value="3">特大（3枠）</option></select>
-    <select id="sort" aria-label="ならびかえ"><option value="no">図鑑順</option><option value="rank">ランク順</option><option value="hp">HP順</option><option value="atk">攻撃順</option><option value="def">守備順</option><option value="agi">素早さ順</option><option value="wis">賢さ順</option></select>
+    <select id="sort" aria-label="並びかえ"><option value="no">図鑑順</option><option value="rank">ランク順</option><option value="hp">HP順</option><option value="atk">攻撃順</option><option value="def">守備順</option><option value="agi">素早さ順</option><option value="wis">賢さ順</option></select>
     <button id="reset" class="btn" type="button">リセット</button>
     <span class="count"><b id="count">752</b> 種を表示中</span>
   </div>

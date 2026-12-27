@@ -128,6 +128,9 @@ export function foresee(foes: MonsterData[], boss: boolean): void {
   foes.forEach((m, i) => drawAhead(lookOf(speciesOf(m), boss && i === 0)));
 }
 
+// As it would stand in battle (for the book).
+export const figureOf = (sp: Species): Look => lookOf(sp, false);
+
 export class BattleScene {
   readonly battle: Battle;
   private readonly area: Area | null;
@@ -1155,7 +1158,7 @@ export class BattleScene {
     const r = await menu([
       { label: 'そのまま さそう', value: '', hint: this.battle.scoutMood(target) },
       ...ids.map((id) => ({ label: ITEMS[id].name, value: id, sub: `×${this.bag!.items[id]}`, hint: `成功率${rate(id)}倍（この戦い中 ずっと）→ ${this.battle.scoutMood(target, rate(id))}` })),
-    ], { title: 'どうぐも つかう？', className: 'foes', cols: 2 });
+    ], { title: '道具も つかう？', className: 'foes', cols: 2 });
     this.highlight = null;
     return r;
   }
@@ -1181,9 +1184,9 @@ export class BattleScene {
       this.highlight = b;
       this.paintStatus();
       const items: MenuItem<string>[] = [
-        { label: 'こうげき', value: 'attack' },
-        { label: 'とくぎ', value: 'skill', disabled: skillsOf(b.data).length === 0 },
-        { label: 'ぼうぎょ', value: 'defend' },
+        { label: '攻撃', value: 'attack' },
+        { label: '特技', value: 'skill', disabled: skillsOf(b.data).length === 0 },
+        { label: '防御', value: 'defend' },
       ];
       const choice = await menu(items, { title: b.data.name, className: 'cmd2' });
       if (choice === null) {
@@ -1200,7 +1203,7 @@ export class BattleScene {
       }
       const skills = skillsOf(b.data).map((id) => SKILLS[id]);
       const fallen = this.battle.allies.filter((a) => a.data.hp <= 0);
-      const sk = await menu(skills.map((s) => ({ label: s.name, value: s, sub: `${this.battle.cost(b, s)}`, disabled: this.battle.cost(b, s) > b.data.mp || s.kind === 'field' || (s.kind === 'revive' && !fallen.length), hint: s.desc })), { title: 'とくぎ (消費MP)', className: 'side wide' });
+      const sk = await menu(skills.map((s) => ({ label: s.name, value: s, sub: `${this.battle.cost(b, s)}`, disabled: this.battle.cost(b, s) > b.data.mp || s.kind === 'field' || (s.kind === 'revive' && !fallen.length), hint: s.desc })), { title: '特技 (消費MP)', className: 'side wide' });
       if (!sk) { i--; continue; }
       let target: Battler | null | undefined;
       if (sk.kind === 'revive') target = await menu(fallen.map((a) => ({ label: a.data.name, value: a, sub: 'たおれた' })), { title: sk.name, className: 'side' });
@@ -1220,14 +1223,14 @@ export class BattleScene {
     for (;;) {
       const ids = ITEM_ORDER.filter((id) => ITEMS[id].battle && (this.bag!.items[id] ?? 0) > 0);
       if (!ids.length) {
-        await say('つかえる どうぐを もっていない。');
+        await say('つかえる 道具を もっていない。');
         return null;
       }
       const id = await menu(ids.map((i) => {
         // (a lure with nobody to scout, or on top of another, would be wasted)
         const no = ITEMS[i].effect.kind !== 'lure' ? '' : this.battle.boss || this.battle.spar ? 'ここでは スカウトできない' : lureRate(i) <= this.battle.lure ? 'もう おなじくらいの こうかが 出ている' : '';
         return { label: ITEMS[i].name, value: i, sub: `${this.bag!.items[i]}`, disabled: !!no, hint: no || ITEMS[i].desc };
-      }), { title: 'どうぐ', className: 'side wide' });
+      }), { title: '道具', className: 'side wide' });
       if (!id) return null;
       const it = ITEMS[id];
       let target: Battler | undefined;
@@ -1251,7 +1254,7 @@ export class BattleScene {
 
   private async tactics(): Promise<void> {
     for (;;) {
-      const b = await this.pickAlly('さくせん');
+      const b = await this.pickAlly('作戦');
       if (!b) return;
       const t = await menu(
         (Object.keys(TACTIC_NAME) as Tactic[]).map((k) => ({ label: TACTIC_NAME[k], value: k, sub: b.data.tactic === k ? '●' : '' })),
@@ -1270,12 +1273,12 @@ export class BattleScene {
       hideMessage();
       const cmd = await menu<string>(
         [
-          { label: 'たたかう', value: 'fight', hint: 'なかまが さくせんどおりに たたかう' },
-          { label: 'めいれい', value: 'order', hint: 'ひとりずつ こうどうを えらぶ' },
+          { label: '戦う', value: 'fight', hint: 'なかまが 作戦どおりに たたかう' },
+          { label: '命令', value: 'order', hint: 'ひとりずつ こうどうを えらぶ' },
           { label: 'スカウト', value: 'scout', hint: '力を見せて なかまに さそう', disabled: this.battle.boss || this.battle.spar },
-          { label: 'どうぐ', value: 'item', hint: 'テイマーが どうぐを つかう（なかまは さくせんどおりに うごく）', disabled: !this.bag },
-          { label: 'さくせん', value: 'tactic', hint: 'なかまの たたかいかたを かえる' },
-          this.battle.spar ? { label: 'こうさん', value: 'run', hint: this.bout ? '負けを みとめて ちょうせんを おわる' : '手合わせを やめる' } : { label: 'にげる', value: 'run', hint: 'たたかいから にげる' },
+          { label: '道具', value: 'item', hint: 'テイマーが 道具を つかう（なかまは 作戦どおりに うごく）', disabled: !this.bag },
+          { label: '作戦', value: 'tactic', hint: 'なかまの たたかいかたを かえる' },
+          this.battle.spar ? { label: '降参', value: 'run', hint: this.bout ? '負けを みとめて ちょうせんを おわる' : '手合わせを やめる' } : { label: '逃げる', value: 'run', hint: 'たたかいから にげる' },
         ],
         { className: 'cmd', cancel: false, cols: 2 },
       );

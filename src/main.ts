@@ -11,6 +11,7 @@ import {
   type FieldMap, type FieldObj, TILE, VIEW_H, VIEW_W, type Walker, areaMap, drawAmbient, drawFigure, drawGround, drawLoot, drawSecret, drawSpring, bossThere, drawTall, drawTile, isSolid, objAt, openWayHome, scatterLoot, tamerName,
   walkerPos,
 } from './game/Field';
+import { bookPage, numberOf } from './game/Book';
 import { drawFloorMap, lookAround, mapShown, toggleMap } from './game/FloorMap';
 import { Battle, type Battler } from './game/Battle';
 import { type TownRow, TownView } from './game/TownView';
@@ -236,7 +237,7 @@ full.addEventListener('click', () => {
   if (document.fullscreenElement) void document.exitFullscreen();
   else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { full.hidden = true; });
 });
-// The floor's map on or off (FloorMap.ts); shown in a dungeon, and kept in step with the menu and the M key from frame().
+// The floor's map on or off (FloorMap.ts); shown in a dungeon, and kept in step with the M key from frame().
 const mapBtn = document.getElementById('map') as HTMLButtonElement;
 mapBtn.addEventListener('click', () => {
   toggleMap();
@@ -252,6 +253,22 @@ function syncMapBtn(): void {
   mapBtn.textContent = `地図${is}`;
   mapBtn.classList.toggle('on', is === 'ON');
 }
+// How smoothly it moves (fps): a small window over whatever is on; the button again closes it.
+const lookBtn = document.getElementById('look') as HTMLButtonElement;
+let lookOpen: AbortController | null = null;
+lookBtn.addEventListener('click', async () => {
+  lookBtn.blur();
+  if (lookOpen) { lookOpen.abort(); return; }
+  if (scene === 'boot') return;
+  lookOpen = new AbortController();
+  held.clear();
+  const all = Object.keys(FPS_NAME).map(Number);
+  const n = await menu(all.map((v) => ({ label: FPS_NAME[v], value: v, sub: v === fps ? '●' : '', hint: '動きの なめらかさ（1秒に 描く 回数）。少ないほど 携帯が 熱くなりにくい' })),
+    { title: '画面設定', className: 'lookmenu', start: all.indexOf(fps), signal: lookOpen.signal });
+  lookOpen = null;
+  if (n) setFps(n);
+  wakeFrame();
+});
 document.getElementById('mute')!.addEventListener('click', (e) => {
   setMuted(!isMuted());
   (e.target as HTMLButtonElement).textContent = isMuted() ? '音OFF' : '音ON';
@@ -567,7 +584,7 @@ function openTown(): void {
     { id: 'dungeon', label: 'ダンジョン', keeper: '門番', model: 'traveler', color: '#3a6ab0', say: () => '「どこへ 行くんだい？ しっかり じゅんびを してからな。」', rows: dungeonRows, start: dungeonStart, news: newsOf('dojo', () => st.deeds!.lost >= 3, ['門番「なんど やられても 立ちあがって くるとは… 見上げた 根性だ！」', '「おまえのような やつに ぴったりの 道場が ある。話は とおしておくぞ。」']) },
     { id: 'ranch', label: '牧場', keeper: '牧場番', model: 'smith', color: '#7a6040', say: () => '「おう、なかまの 入れかえかい？ 牧場の まものは わしが あずかっとるぞ。」', rows: ranchRows, news: newsOf('ranchback', () => st.party.length + st.ranch.length >= 20, ['牧場番「おう！ まものが 20匹とは にぎやかに なったなあ！」', '「じつは 町の うらに もうひとつ 放牧地が あってな。暴れんぼう ぞろいだが… 見てくるか？」']) },
     { id: 'breed', label: '配合', keeper: '配合師', model: 'seer', color: '#6a4aa0', say: breedSay, rows: breedRows, start: () => 2, news: () => breedNews1() ?? breedNews2() },
-    { id: 'shop', label: 'お店', keeper: '道具屋', model: 'gambler', color: '#b05a30', say: () => '「いらっしゃい！ 旅の おともに どうぐは いかが？」', rows: shopRows, news: newsOf('market', () => st.deeds!.bought >= 30, ['道具屋「いつも ごひいきに！ 30こも 買ってくれた お得意さまには とくべつだ。」', '「まよなかに だけ ひらく 市場が あるんだ。めずらしい まものも あつまってくるよ。」']) },
+    { id: 'shop', label: 'お店', keeper: '道具屋', model: 'gambler', color: '#b05a30', say: () => '「いらっしゃい！ 旅の おともに 道具は いかが？」', rows: shopRows, news: newsOf('market', () => st.deeds!.bought >= 30, ['道具屋「いつも ごひいきに！ 30こも 買ってくれた お得意さまには とくべつだ。」', '「まよなかに だけ ひらく 市場が あるんだ。めずらしい まものも あつまってくるよ。」']) },
     { id: 'arena', label: 'コロシアム', keeper: '闘技場の主', model: 'rival', color: '#a04a4a', say: () => '「勝って 勝って 勝ちぬけ！ 負けたら そこまでだ！」', rows: arenaRows, news: () => (st.arena?.exp && !busy ? payArena : null) },
   ], () => st.gold, fieldMenu);
   save(st);
@@ -747,7 +764,7 @@ async function ranchParty(m: MonsterData): Promise<void> {
     { label: '牧場の まものと いれかえる', value: 'swap', disabled: !st.ranch.length },
     { label: '牧場に あずける', value: 'leave', disabled: st.party.length <= 1 },
     { label: 'ひとつ 前へ', value: 'up', disabled: at === 0 },
-    { label: 'さくせん', value: 'tactic', sub: TACTIC_NAME[m.tactic] },
+    { label: '作戦', value: 'tactic', sub: TACTIC_NAME[m.tactic] },
     { label: 'やめる', value: 'quit' },
   ], { title: m.name, className: 'setout' });
   if (c === 'swap') {
@@ -766,7 +783,7 @@ async function ranchHome(m: MonsterData): Promise<void> {
   const c = await menu<string>([
     { label: 'パーティに くわえる', value: 'take', disabled: !hasRoom(st, m), sub: `${sizeOf(speciesOf(m))}枠` },
     { label: 'パーティの だれかと いれかえる', value: 'swap' },
-    { label: 'わかれる', value: 'release' },
+    { label: '別れる', value: 'release' },
     { label: 'やめる', value: 'quit' },
   ], { title: m.name, className: 'setout', start: hasRoom(st, m) ? 0 : 1 });
   if (c === 'take') {
@@ -831,7 +848,7 @@ const arenaOf = () => (st.arena ??= { far: 0, run: 0, exp: 0, v: 2 });
 function arenaRows(): TownRow[] {
   const a = st.arena ?? { far: 0, run: 0, exp: 0 };
   return [
-    { label: 'いどみかた', head: true },
+    { label: '挑みかた', head: true },
     { label: '1戦目から', key: 'run', sub: a.run ? `最高${a.run}戦` : '', act: () => enterArena(1), detail: (box) => arenaDetail(box, 1, true) },
     { label: '続きから', key: 'far', sub: a.far ? `第${a.far + 1}戦〜` : '', disabled: !a.far, act: () => enterArena(a.far + 1), detail: (box) => arenaDetail(box, a.far + 1, false) },
   ];
@@ -841,10 +858,10 @@ function arenaRows(): TownRow[] {
 function arenaDetail(box: HTMLElement, from: number, run: boolean): void {
   const a = st.arena ?? { far: 0, run: 0, exp: 0 };
   box.innerHTML = `<div class="det-head"><b>${run ? '1戦目から 何戦 勝ちぬけるか' : '最大 第何戦まで 行けるか'}</b></div>
-    <div class="area-facts"><span>きろく</span><b class="lv">${run ? (a.run ? `${a.run}戦 勝ちぬき` : 'まだ ない') : a.far ? `第${a.far}戦 とっぱ` : 'まず 1戦目から いどもう'}</b>
+    <div class="area-facts"><span>記録</span><b class="lv">${run ? (a.run ? `${a.run}戦 勝ちぬき` : 'まだ ない') : a.far ? `第${a.far}戦 とっぱ` : 'まず 1戦目から いどもう'}</b>
     <span>あいて</span><b>1戦に 3枠ぶん（通常なら 3体）。勝つたびに 強くなる（10戦ごとに 強敵）</b>
     <span>かいふく</span><b>${run ? '1戦ごとに HPと MPが 4分の1、10戦ごとに ぜんぶ もどる' : '1戦ごとに ぜんぶ もどる'}</b>
-    <span>きまり</span><b>どうぐと スカウトは なし。負けたら おわり（ゴールドは へらない）</b>
+    <span>きまり</span><b>道具と スカウトは なし。負けたら おわり（ゴールドは へらない）</b>
     <span>ごほうび</span><b>ゴールドと 経験値。10戦ごとの はじめての とっぱで きのみ</b>
     <span>第${from}戦</span><b>Lv${boutLevel(from)}</b></div><div class="area-foes"></div>`;
   for (const sp of arenaKinds(from)) {
@@ -941,7 +958,7 @@ async function nextBout(n: number, run: boolean): Promise<boolean> {
   for (;;) {
     const c = await menu<string>([
       { label: `第${n + 1}戦へ`, value: 'go', sub: isBigBout(n + 1) ? '強敵' : `Lv${boutLevel(n + 1)}` },
-      { label: 'さくせん', value: 'tactic' },
+      { label: '作戦', value: 'tactic' },
       { label: 'ここで やめる', value: 'quit' },
     ], { title: isBigBout(n) || !run ? 'HPと MPが ぜんぶ もどった' : 'HPと MPが 少し もどった', className: 'setout', cancel: false, start });
     if (c === 'go') return true;
@@ -949,7 +966,7 @@ async function nextBout(n: number, run: boolean): Promise<boolean> {
       if (await confirm(run ? 'ここで やめますか？ 続きは「続きから」で いどめます。' : 'ここで やめますか？ 次は この続きから いどめます。')) return false;
     } else {
       start = 1;
-      const m = await pickMonster(st.party, 'だれの さくせん？', (x) => TACTIC_NAME[x.tactic]);
+      const m = await pickMonster(st.party, 'だれの 作戦？', (x) => TACTIC_NAME[x.tactic]);
       if (m) await pickTactic(m);
     }
   }
@@ -985,7 +1002,7 @@ function shopRows(): TownRow[] {
   const mine = ITEM_ORDER.filter((id) => st.items[id] && ITEMS[id].price > 0);
   const keys = AREAS.filter((a) => a.kind === 'key' && reached() >= a.need!);
   return [
-    { label: 'かう', head: true },
+    { label: '買う', head: true },
     ...shopStock(reached()).map((id) => {
       const price = ITEMS[id].price;
       return { label: ITEMS[id].name, key: `b${id}`, sub: `${price}G`, disabled: price > st.gold || (st.items[id] ?? 0) >= 99, detail: facts(id, price, false), act: () => buy('道具屋', { id, price }) };
@@ -1001,7 +1018,7 @@ function shopRows(): TownRow[] {
         },
       };
     }),
-    ...(mine.length ? [{ label: 'うる', head: true }] : []),
+    ...(mine.length ? [{ label: '売る', head: true }] : []),
     ...mine.map((id) => {
       const price = Math.floor(ITEMS[id].price / 2);
       return { label: ITEMS[id].name, key: `s${id}`, sub: `${price}G ×${st.items[id]}`, detail: facts(id, price, true), act: () => sell(id, price) };
@@ -1052,8 +1069,8 @@ async function trade(who: string, greeting: string, wares: () => Ware[], onRare?
   await say(`${who}${greeting}`);
   for (;;) {
     const c = await menu<string>([
-      { label: 'かう', value: 'buy' },
-      { label: 'うる', value: 'sell', disabled: !ITEM_ORDER.some((id) => st.items[id] && ITEMS[id].price > 0) },
+      { label: '買う', value: 'buy' },
+      { label: '売る', value: 'sell', disabled: !ITEM_ORDER.some((id) => st.items[id] && ITEMS[id].price > 0) },
       { label: 'やめる', value: 'quit' },
     ], { title: `${st.gold} G` });
     if (!c || c === 'quit') break;
@@ -1083,11 +1100,11 @@ const fieldSkills = (m: MonsterData) => skillsOf(m).map((id) => SKILLS[id]).filt
 // (true: it called up a battle, so the menu closes)
 async function fieldSkill(): Promise<boolean> {
   if (!st.party.some((m) => fieldSkills(m).length)) {
-    await say('いま つかえる とくぎを おぼえている なかまが いない。（HPの 回復・生きかえり・探索の とくぎが つかえる）');
+    await say('いま つかえる 特技を おぼえている なかまが いない。（HPの 回復・生きかえり・探索の 特技が つかえる）');
     return false;
   }
   for (;;) {
-    const user = await pickMonster(st.party, 'だれの とくぎ？', (m) => (m.hp <= 0 ? 'たおれた' : `MP${m.mp}/${statsOf(m).mp}`), (m) => m.hp <= 0 || !fieldSkills(m).length);
+    const user = await pickMonster(st.party, 'だれの 特技？', (m) => (m.hp <= 0 ? 'たおれた' : `MP${m.mp}/${statsOf(m).mp}`), (m) => m.hp <= 0 || !fieldSkills(m).length);
     if (!user) return false;
     let start = 0;
     for (;;) {
@@ -1133,8 +1150,8 @@ async function fieldSkill(): Promise<boolean> {
 async function bag(): Promise<boolean> {
   for (;;) {
     const ids = ITEM_ORDER.filter((id) => st.items[id]);
-    if (!ids.length) { await say('どうぐを なにも もっていない。'); return false; }
-    const id = await menu(ids.map((i) => ({ label: ITEMS[i].name, value: i, sub: `${st.items[i]}`, disabled: !ITEMS[i].field, hint: ITEMS[i].desc + (ITEMS[i].field ? '' : '（たたかいで つかう）') })), { title: 'どうぐ', className: 'wide' });
+    if (!ids.length) { await say('道具を なにも もっていない。'); return false; }
+    const id = await menu(ids.map((i) => ({ label: ITEMS[i].name, value: i, sub: `${st.items[i]}`, disabled: !ITEMS[i].field, hint: ITEMS[i].desc + (ITEMS[i].field ? '' : '（たたかいで つかう）') })), { title: '道具', className: 'wide' });
     if (!id) return false;
     const it = ITEMS[id];
     const e = it.effect;
@@ -1286,9 +1303,9 @@ function detailHtml(m: MonsterData): string {
       <span>HP</span><b>${m.hp}/${s.hp}</b><span>MP</span><b>${m.mp}/${s.mp}</b>
       <span>こうげき</span><b>${s.atk}</b><span>しゅび</span><b>${s.def}</b>
       <span>すばやさ</span><b>${s.agi}</b><span>かしこさ</span><b>${s.wis}</b>
-      <span>さくせん</span><b>${TACTIC_NAME[m.tactic]}</b><span>世代</span><b>${m.generation}</b>
+      <span>作戦</span><b>${TACTIC_NAME[m.tactic]}</b><span>世代</span><b>${m.generation}</b>
     </div>
-    <div class="det-skills">とくぎ: ${skills}</div>
+    <div class="det-skills">特技: ${skills}</div>
     <div class="det-skills">体質: ${traits}<span class="sk none">${count}/${kitMax(sp)}</span></div>
     <div class="det-skills">耐性: ${resistText(sp)}</div>
     ${nexts ? `<div class="det-next">つぎ: ${nexts}${left > 1 ? `（おぼえられる のこり ${left}）` : ''}</div>` : ''}
@@ -1400,7 +1417,7 @@ function compareHtml(a: MonsterData, b: MonsterData): string {
   const res = (m: MonsterData) => `<div>${resistText(speciesOf(m))}</div>`;
   return `<div class="cmp">${head(a, '親1（血統）')}<span></span>${head(b, '親2（相手）')}
     ${(Object.keys(STAT_NAME) as Array<keyof typeof STAT_NAME>).map(row).join('')}
-    ${skills(a)}<span>とくぎ</span>${skills(b)}${traits(a)}<span>体質</span>${traits(b)}${res(a)}<span>耐性</span>${res(b)}</div>`;
+    ${skills(a)}<span>特技</span>${skills(b)}${traits(a)}<span>体質</span>${traits(b)}${res(a)}<span>耐性</span>${res(b)}</div>`;
 }
 
 function paintPortrait(port: HTMLCanvasElement, m: MonsterData, dx = 1): void {
@@ -1414,9 +1431,9 @@ function paintPortrait(port: HTMLCanvasElement, m: MonsterData, dx = 1): void {
 // Something learned while it has no room: the player picks one to forget (or gives up the new one).
 async function settlePending(m: MonsterData): Promise<void> {
   const name = (id: string) => (SKILLS[id] ? SKILLS[id].name : `〈${TRAITS[id].name}〉`);
-  const desc = (id: string) => `${SKILLS[id] ? '[とくぎ] ' + SKILLS[id].desc : '[体質] ' + TRAITS[id].desc}`;
+  const desc = (id: string) => `${SKILLS[id] ? '[特技] ' + SKILLS[id].desc : '[体質] ' + TRAITS[id].desc}`;
   for (const id of [...(m.pending ?? [])]) {
-    await say([`${m.name}は ${SKILLS[id]?.secret || TRAITS[id]?.secret ? '秘伝の ' : ''}${name(id)}を おぼえようと している。`, `しかし とくぎと体質は もう ${kitMax(speciesOf(m))}つ ある！`]);
+    await say([`${m.name}は ${SKILLS[id]?.secret || TRAITS[id]?.secret ? '秘伝の ' : ''}${name(id)}を おぼえようと している。`, `しかし 特技と体質は もう ${kitMax(speciesOf(m))}つ ある！`]);
     for (;;) {
       const drop = await menu<string>(
         [...knownOf(m).map((k) => ({ label: name(k), value: k, hint: desc(k) })), { label: `${name(id)}（おぼえない）`, value: id, sub: 'NEW', hint: desc(id) }],
@@ -1441,7 +1458,7 @@ async function flashScreen(): Promise<void> {
 
 // --- field menu -----------------------------------------------------------------------------
 
-// 画面: how many pictures a second while something moves (frameGap); fewer keep a phone cooler. Kept on this device.
+// 画面設定 (the button beside the map's): how many pictures a second while something moves (frameGap); fewer keep a phone cooler. Kept on this device.
 const FPS_NAME: Record<number, string> = { 30: 'ふつう 30', 40: 'ややなめらか 40', 60: 'なめらか 60' };
 const FPS_KEY = 'monster-tamer-fps';
 let fps = 30;
@@ -1449,8 +1466,8 @@ try {
   const kept = Number(localStorage.getItem(FPS_KEY));
   if (FPS_NAME[kept]) fps = kept;
 } catch { /* (no storage: the usual) */ }
-function nextFps(): void {
-  fps = fps === 30 ? 40 : fps === 40 ? 60 : 30;
+function setFps(n: number): void {
+  fps = n;
   try { localStorage.setItem(FPS_KEY, String(fps)); } catch { /* (only not remembered) */ }
 }
 
@@ -1462,20 +1479,16 @@ async function fieldMenu(): Promise<void> {
     for (const m of [...st.party, ...st.ranch]) if (m.pending?.length) await settlePending(m);
     for (;;) {
       const c = await menu<string>([
-        { label: 'つよさ', value: 'status' },
-        { label: 'とくぎ', value: 'skill' },
-        { label: 'どうぐ', value: 'items' },
-        { label: 'ならびかえ', value: 'order' },
-        { label: 'さくせん', value: 'tactic' },
-        { label: 'ずかん', value: 'book' },
-        { label: 'きろく', value: 'save' },
-        { label: '画面', value: 'fps', sub: FPS_NAME[fps], hint: 'うごきの なめらかさ。すくないほど 携帯が 熱くなりにくい' },
-        { label: '地図', value: 'map', sub: mapShown() ? '出す' : '出さない', hint: '見た ところを ダンジョンに 重ねる。黄 つぎの階 / 白 もどる / だいだい アイテム / 緑 人' },
+        { label: '強さ', value: 'status' },
+        { label: '特技', value: 'skill' },
+        { label: '道具', value: 'items' },
+        { label: '並びかえ', value: 'order' },
+        { label: '作戦', value: 'tactic' },
+        { label: '図鑑', value: 'book' },
+        { label: '記録', value: 'save' },
       ], { title: `${st.gold} G`, className: 'fieldmenu', start });
       if (!c) break;
-      start = c === 'fps' ? 7 : c === 'map' ? 8 : 0;
-      if (c === 'fps') nextFps();
-      if (c === 'map') toggleMap();
+      start = ['status', 'skill', 'items', 'order', 'tactic', 'book', 'save'].indexOf(c);
       if (c === 'status') await pickMonster([...st.party, ...st.ranch], `なかま (パーティ${st.party.length} / 牧場${st.ranch.length})`, (m) => (st.party.includes(m) ? `★ Lv${m.level}` : `Lv${m.level}`));
       if (c === 'order') {
         const a = await pickMonster(st.party, 'だれを うごかす？');
@@ -1488,7 +1501,7 @@ async function fieldMenu(): Promise<void> {
         if (!town) enterMap(map, player.x, player.y);
       }
       if (c === 'tactic') {
-        const m = await pickMonster(st.party, 'だれの さくせん？', (x) => TACTIC_NAME[x.tactic]);
+        const m = await pickMonster(st.party, 'だれの 作戦？', (x) => TACTIC_NAME[x.tactic]);
         if (!m) continue;
         await pickTactic(m);
       }
@@ -1507,13 +1520,12 @@ async function fieldMenu(): Promise<void> {
 
 async function showBook(): Promise<void> {
   const families = Object.keys(FAMILY_NAME) as Family[];
-  const number = new Map(SPECIES.map((sp, i) => [sp.id, i + 1]));
   let start = 0;
   for (;;) {
     const fam = await menu(families.map((f) => {
       const all = SPECIES.filter((sp) => sp.family === f);
       return { label: FAMILY_NAME[f], value: f, sub: `${all.filter((sp) => st.seen.includes(sp.id)).length}/${all.length}` };
-    }), { title: `ずかん ${st.seen.length}/${SPECIES.length}  (もった ${st.owned.length})`, start, cols: 2 });
+    }), { title: `図鑑 ${st.seen.length}/${SPECIES.length}  (もった ${st.owned.length})`, start, cols: 2 });
     if (!fam) return;
     start = families.indexOf(fam);
     const list = SPECIES.filter((sp) => sp.family === fam);
@@ -1523,11 +1535,20 @@ async function showBook(): Promise<void> {
       return {
         label: seen ? sp.name : '？？？？',
         value: sp.id,
-        sub: `${String(number.get(sp.id)).padStart(3, '0')} ${st.owned.includes(sp.id) ? '●' : seen ? '○' : ''}`,
+        sub: `${String(numberOf.get(sp.id)).padStart(3, '0')} ${st.owned.includes(sp.id) ? '●' : seen ? '○' : ''}`,
         hint: seen ? `★${sp.rank}${v ? ` [${v}]` : ''}  ${sp.desc}${sp.weak ? `（${elementName(sp.weak)}に弱い）` : ''}` : sp.rare ? `うわさ: ${rumorOf(sp)}` : 'まだ 出会っていない',
       };
     });
-    await menu(items, { title: `${FAMILY_NAME[fam]} ${list.filter((sp) => st.seen.includes(sp.id)).length}/${list.length}`, className: 'list book', cols: 2 });
+    const known = list.filter((sp) => st.seen.includes(sp.id));
+    let on = 0;
+    for (;;) {
+      const id = await menu(items, { title: `${FAMILY_NAME[fam]} ${known.length}/${list.length}　（A: くわしく 見る）`, className: 'list book', cols: 2, start: on });
+      if (!id) break;
+      on = list.findIndex((sp) => sp.id === id);
+      const at = known.findIndex((sp) => sp.id === id);
+      if (at < 0) continue; // (not met yet)
+      on = list.indexOf(known[await bookPage(known, at, st, resistText)]);
+    }
   }
 }
 
@@ -1962,7 +1983,7 @@ function drawTitle(time: number): void {
   ctx.fillText('― モンスター育成RPG 試作 ―', W / 2, 170);
 }
 
-// How often the picture is drawn: while something moves, as often as 画面 in the menu says (30 times a second unless 60
+// How often the picture is drawn: while something moves, as often as 画面設定 says (30 times a second unless 60
 // or 40 is picked); 20 while everything stands and only breathes, 12.5 once it has for a while (as often as the
 // breathing changes its pose), 15 under a window that waits for the player. Between pictures a timer waits, not the
 // screen's own beat (a 120 Hz phone's, asked for only to be skipped, keeps it awake all the same), so that a phone can

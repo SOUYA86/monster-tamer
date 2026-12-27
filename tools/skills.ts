@@ -68,7 +68,7 @@ function power(e: Entry): string {
     case 'cure': return '毒・眠り・まひ・こんらん・ふうじを なおす';
     case 'debuff': return s.buffs ? '攻撃・守り・素早さが さがる（3ターン）' : s.buff === 'atk' ? '攻撃が さがる（3ターン）' : s.buff === 'agi' ? '素早さが さがる（3ターン）' : '守りが さがる（3ターン）';
     case 'magic': return `威力 ${s.power}${s.breath ? '（こうげきの 力で ふえる）' : ''}`;
-    case 'field': return 'たたかいの 外で「とくぎ」から つかう';
+    case 'field': return 'たたかいの 外で「特技」から つかう';
     case 'mpdrain': return `MPを ${s.power}ほど すいとる（賢さで ふえる）`;
     case 'heal': return s.power >= 9999 ? 'HPを ぜんぶ 回復' : `回復量 ${s.power}（賢さで ふえる）`;
     case 'status': return s.sure ? 'かならず きまる（無効の 相手は のぞく）' : `基本の成功率 ${Math.round(s.power * 100)}%（賢さの差で 変わる）`;
@@ -164,7 +164,7 @@ const render = () => {
         <span class="who"><span class="faces">${pics.map(([sp]) => `<canvas data-id="${sp.id}" title="${esc(sp.name)}"></canvas>`).join('')}</span><small>${SECRETS[s.id] ? (SECRETS[s.id].only ? `${esc(SPECIES_BY_ID[SECRETS[s.id].only!].name)}と その子` : 'だれでも ひらめく') : `${who.length}種が おぼえる ▶`}</small></span>
       </button>`;
     }).join('')
-    : '<p class="empty">条件に あう とくぎ・体質は ありません。</p>';
+    : '<p class="empty">条件に あう 特技・体質は ありません。</p>';
   grid.querySelectorAll('canvas').forEach((c) => io.observe(c));
 };
 for (const id of ['q', 'kind', 'tgt', 'el', 'fam', 'sort']) $(id).addEventListener('input', render);

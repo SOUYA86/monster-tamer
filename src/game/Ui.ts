@@ -18,6 +18,7 @@ export interface MenuOpts {
   className?: string;
   start?: number;
   onMove?: (index: number) => void;
+  signal?: AbortSignal; // closes it from outside (resolving null)
 }
 
 export type UiKey = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back';
@@ -190,6 +191,7 @@ export function menu<T>(items: MenuItem<T>[], opts: MenuOpts = {}): Promise<T | 
       paint();
     };
     handlers.push(handler);
+    opts.signal?.addEventListener('abort', () => close(null), { once: true });
     win.addEventListener('contextmenu', (e) => { e.preventDefault(); handler('back'); });
   });
 }

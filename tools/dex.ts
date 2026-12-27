@@ -126,7 +126,7 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
       <p class="desc">${esc(sp.desc)}</p>
       <h3>Lv1の 能力</h3>
       <div class="bars">${STAT_KEYS.map((k) => `<span>${STAT_NAME[k]}</span><div><i style="width:${(stat(sp, k) / max[k]) * 100}%"></i></div><b>${stat(sp, k)}</b>`).join('')}</div>
-      <h3>おぼえる とくぎ・体質</h3>
+      <h3>おぼえる 特技・体質</h3>
       <p class="hint">レベルか 能力の値の どちらかが とどくと おぼえます（レベル2から）。持てるのは あわせて ${kitMax(sp)}つまで。</p>
       <ul class="sk">${speciesSet(sp).map((id, i) => {
         const r = LEARN[id];

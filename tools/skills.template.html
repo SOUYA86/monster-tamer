@@ -75,7 +75,7 @@ footer{color:var(--dim);font-size:13px;text-align:center;padding:0 16px 32px}
 <header>
   <div class="in">
     <h1>特技一覧</h1>
-    <p class="lead">とくぎ <b id="nsk">51</b> と 体質 <b id="ntr">25</b>、あわせて <b id="total">76</b>。<b id="nup">27</b> は 進化して 手に入る 上位のもの、<b id="nsig">9</b> は 変種だけの 専用わざ。どれも「レベル」か「能力の値」の どちらかが とどけば おぼえます（レベル2から）。★が 多い 上位のものほど おぼえる レベルが 高く、能力の値も 多く いります。おぼえる 種族は 1つにつき 多くて 50ほど、★★★★は 5ほどしか いません。1体が 持てるのは とくぎと 体質 あわせて <b id="kmax">8</b>つまで（大は12、特大は16）。カードを えらぶと おぼえる モンスターが 見られます。ほかに、技や 体質の 組み合わせで ひらめく <b>秘伝</b>が <b id="nsec">40</b> あります（「種類」で 秘伝を えらぶと 材料が 見られます。ネタバレ注意）。</p>
+    <p class="lead">特技 <b id="nsk">51</b> と 体質 <b id="ntr">25</b>、あわせて <b id="total">76</b>。<b id="nup">27</b> は 進化して 手に入る 上位のもの、<b id="nsig">9</b> は 変種だけの 専用わざ。どれも「レベル」か「能力の値」の どちらかが とどけば おぼえます（レベル2から）。★が 多い 上位のものほど おぼえる レベルが 高く、能力の値も 多く いります。おぼえる 種族は 1つにつき 多くて 50ほど、★★★★は 5ほどしか いません。1体が 持てるのは 特技と 体質 あわせて <b id="kmax">8</b>つまで（大は12、特大は16）。カードを えらぶと おぼえる モンスターが 見られます。ほかに、技や 体質の 組み合わせで ひらめく <b>秘伝</b>が <b id="nsec">40</b> あります（「種類」で 秘伝を えらぶと 材料が 見られます。ネタバレ注意）。</p>
     <p class="legend"><span class="kd k-physical">体技</span><span class="kd k-magic">呪文</span><span class="kd k-heal">回復</span><span class="kd k-buff">補助</span><span class="kd k-status">状態</span><span class="kd k-revive">蘇生</span><span class="kd k-cure">治療</span><span class="kd k-debuff">弱体</span><span class="kd k-mpdrain">MP吸収</span><span class="kd k-trait">体質</span><span class="kd k-resist">耐性</span><span class="kd k-cost">代償</span></p>
   </div>
 </header>
@@ -86,7 +86,7 @@ footer{color:var(--dim);font-size:13px;text-align:center;padding:0 16px 32px}
     <select id="tgt" aria-label="対象"><option value="">すべての対象</option><option value="enemy">敵ひとり</option><option value="enemies">敵全体</option><option value="ally">味方ひとり</option><option value="allies">味方全員</option><option value="self">自分</option><option value="up">進化した 上位のもの</option><option value="common">だれでも 受けつげる</option><option value="sig">変種の 専用わざ</option></select>
     <select id="el" aria-label="属性"><option value="">すべての属性</option><option value="fire">炎</option><option value="ice">氷</option><option value="bolt">雷</option><option value="wind">風</option><option value="earth">土</option><option value="dark">闇</option><option value="heal">光</option><option value="st">状態異常</option><option value="none">属性なし</option></select>
     <select id="fam" aria-label="おぼえる系統"><option value="">すべての系統</option></select>
-    <select id="sort" aria-label="ならびかえ"><option value="no">ふつうの順</option><option value="lv">おぼえる レベル順</option><option value="tier">★の 多い順（つよい順）</option><option value="mp">MPが 少ない順</option><option value="many">おぼえる数が 多い順</option><option value="few">おぼえる数が 少ない順</option></select>
+    <select id="sort" aria-label="並びかえ"><option value="no">ふつうの順</option><option value="lv">おぼえる レベル順</option><option value="tier">★の 多い順（つよい順）</option><option value="mp">MPが 少ない順</option><option value="many">おぼえる数が 多い順</option><option value="few">おぼえる数が 少ない順</option></select>
     <button id="reset" class="btn" type="button">リセット</button>
     <span class="count"><b id="count">34</b> 個を表示中</span>
   </div>
@@ -94,7 +94,7 @@ footer{color:var(--dim);font-size:13px;text-align:center;padding:0 16px 32px}
 <main><div id="grid"></div>
 </main>
 <footer>成功率・回復量は めやすです。実際は 賢さや 運で かわります。</footer>
-<dialog id="dlg" aria-label="とくぎ・体質の くわしい情報"><button id="close" class="btn" type="button">とじる</button><div id="dbody"></div></dialog>
+<dialog id="dlg" aria-label="特技・体質の くわしい情報"><button id="close" class="btn" type="button">とじる</button><div id="dbody"></div></dialog>
 <script>/*DEX*/</script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
 </body>

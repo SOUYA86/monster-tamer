@@ -458,7 +458,7 @@ export class Battle {
     if (st === 'paralyze') { t.paralyze = 2 + Math.floor(Math.random() * 2); return `${n}は からだが しびれた！`; }
     if (st === 'confuse') { t.confuse = 2 + Math.floor(Math.random() * 3); return `${n}は こんらんした！`; }
     t.seal = 3;
-    return `${n}の とくぎが ふうじられた！`;
+    return `${n}の 特技が ふうじられた！`;
   }
   // 逆境: a worn-down one hits harder.
   pressed(b: Battler): number {
@@ -652,7 +652,7 @@ export class Battle {
       if (b.seal > 0) {
         const t = shield(retarget(act.target && sk.target === 'enemy' ? act.target : undefined, foes));
         const hit = this.blow(b, t, 1, defending);
-        const text = [`${name}は とくぎを ふうじられている！`, `${name}の こうげき！`, ...saved, ...this.describe(hit)];
+        const text = [`${name}は 特技を ふうじられている！`, `${name}の こうげき！`, ...saved, ...this.describe(hit)];
         const hits = [hit];
         this.aftermath(b, defending, text, hits);
         return { text, actor: b, fx: 'blow', hits };
