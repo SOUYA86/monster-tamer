@@ -4,8 +4,9 @@ import { SKILLS, sizeOf, type Area, type Family, type Species } from './data';
 import { isBigBout } from './Arena';
 import { boonAt } from './Outing';
 import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, healFull, maxLevel, skillsOf, speciesOf } from './Monster';
-import { type Look, battleSprite, SPRITE_H, SPRITE_W, bulk, extent, getSprite, plainWidth, warm, warmBattle } from '../engine/Sprite';
-import { BATTLE_PIC, MARGIN, paintedOf } from '../engine/Voxel';
+import { type Look, battleSprite, newBattle, SPRITE_H, SPRITE_W, bulk, extent, getSprite, plainWidth, warm, warmBattle } from '../engine/Sprite';
+import { view } from '../engine/View';
+import { BATTLE_PIC, MARGIN, paintedOf, placeOf } from '../engine/Voxel';
 import { hideMessage, menu, say, type MenuItem } from './Ui';
 import { kindOf, music, play as playSound, prepareCries, sfx } from './Sfx';
 
@@ -27,6 +28,8 @@ const HALF_TURNED = new Set(['oomukade', 'taiyou', 'umihebi', 'shachiou', 'kubin
 // How wide a 大 and a 特大 should be (two and three places of 220), between which lines the wild ones must fit (the window
 // above and the one below), and how many times as broad as it is a big one may be drawn to get there, by the way it stands.
 const BIG_WIDTH = [0, 0, 430, 650];
+const ON_THREAD = new Set(['bagworm', 'windchime', 'teruteru']);
+const MOST_PIXELS = 420000;
 const CEILING = 170;
 const SILL = 392;
 const FLOOR = [0, 0, 380, 387];
@@ -133,6 +136,7 @@ export class BattleScene {
   sand?: { left: number; turn: number }; // a key's room: the sand there was, and what a turn takes
 
   constructor(party: MonsterData[], foes: MonsterData[], area: Area | null, boss: boolean, bag: Bag | null = null, spar = false, floor = 1, private readonly bout = 0) {
+    newBattle();
     this.battle = new Battle(party, foes, boss, spar);
     if (area) this.battle.boon = boonAt(area, floor);
     this.area = area;
@@ -185,12 +189,13 @@ export class BattleScene {
     return { scale, broad: Math.round(Math.max(1, Math.min(most, BIG_WIDTH[z] / (w * scale))) * 20) / 20 };
   }
 
-  // How a wild one is drawn. A pixel of its picture takes up two of the screen, however large it is.
+  // How a wild one is drawn: with as many pixels as the screen has for it (the largest a little fewer, for the memory's sake).
   private look(b: Battler): Look {
     const sp = speciesOf(b.data);
     const { scale, broad } = this.build(b);
-    const zoom = Math.max(1, (scale || this.plainScale(b)) / 2);
-    return { name: sp.model, color: sp.color, facing: this.stance(b), tints: sp.tints, fx: sp.variant, broad, zoom: zoom < 1.3 ? 1 : Math.round(zoom * 100) / 100 };
+    const { w, h } = extent(sp.model, this.stance(b));
+    const zoom = Math.max(1.3, Math.min((scale || this.plainScale(b)) * view.sharp, Math.sqrt(MOST_PIXELS / (w * broad * h))));
+    return { name: sp.model, color: sp.color, facing: this.stance(b), tints: sp.tints, fx: sp.variant, broad, zoom: Math.round(zoom * 100) / 100 };
   }
   private plainScale(b: Battler): number {
     const sp = speciesOf(b.data);
@@ -242,8 +247,8 @@ export class BattleScene {
   // --- drawing ------------------------------------------------------------------------------
 
   draw(ctx: CanvasRenderingContext2D, time: number): void {
-    const W = ctx.canvas.width;
-    const H = ctx.canvas.height;
+    const W = ctx.canvas.width / view.k;
+    const H = ctx.canvas.height / view.k;
     const [top, bottom] = this.area?.sky ?? (this.bout ? ['#5a9ad8', '#cfe4f0'] : ['#202840', '#606a90']);
     const g = ctx.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, top);
@@ -340,7 +345,7 @@ export class BattleScene {
     const motion = atkP < 1 ? { kind: 'attack' as const, progress: Math.max(0, atkP) } : { kind: 'idle' as const, time: time * (b.sleep > 0 ? 0.3 : 1), phase: b.index * 0.27 + (b.side === 'ally' ? 0.5 : 0) };
     const spr = battleSprite(look, motion);
     if (!spr) return;
-    const px = plainWidth(broad) / spr.width; // (what one of its pixels is of a plain one)
+    const wide = plainWidth(broad), high = BATTLE_PIC.above + BATTLE_PIC.below; // (the whole picture's, in plain pixels)
     const pos = this.posOf(b, W, H);
     let { x, y, scale } = pos;
     let dx = 0;
@@ -505,19 +510,21 @@ export class BattleScene {
     // it takes (and made smaller where it is too tall for that).
     const mirrored = b.side === 'enemy' && sizeNo(b) < 2 && x > W / 2 + 1;
     if (e >= 1 && ko === undefined && rise === undefined) {
-      const p = paintedOf(spr);
-      const tall = (p.y1 - p.y0) * spr.height * px;
+      let p = paintedOf(spr);
+      // (one that hangs from a thread is as high as its body: the thread may well go up behind the window)
+      if (ON_THREAD.has(sp.model)) p = { ...p, y0: Math.max(p.y0, (BATTLE_PIC.above - (plain.h - 2 - plain.low)) / high) };
+      const tall = (p.y1 - p.y0) * high;
       scale = Math.min(scale, (SILL - CEILING) / (tall * squash));
       const foot = y + 6 * scale + dy; // (the sole of the picture, as below)
-      const pw = spr.width * px * scale * sx, ph = spr.height * px * scale * squash;
+      const pw = wide * scale * sx, ph = high * scale * squash;
       const from = foot + (BATTLE_PIC.below - 6) * scale * squash - ph;
       dy += Math.max(0, CEILING - (from + p.y0 * ph)) - Math.max(0, from + p.y1 * ph - SILL);
       const at0 = (p.x0 - 0.5) * pw - ext.off * scale * sx, at1 = (p.x1 - 0.5) * pw - ext.off * scale * sx;
       const [l, r] = mirrored ? [-at1, -at0] : [at0, at1];
       if (r - l < W - 8) dx += Math.max(0, 4 - (x + dx + l)) - Math.max(0, x + dx + r - (W - 4));
     }
-    const w = spr.width * px * scale * sx;
-    const h = spr.height * px * scale * squash;
+    const w = wide * scale * sx;
+    const h = high * scale * squash;
     const footX = x + dx;
     const footY = y + 6 * scale + dy;
     if (thread) {
@@ -542,7 +549,9 @@ export class BattleScene {
       ctx.clip();
     }
     ctx.globalAlpha = alpha;
-    ctx.imageSmoothingEnabled = false;
+    // (the fine picture holds only a part of the whole)
+    const part = placeOf(spr);
+    ctx.imageSmoothingEnabled = part.w !== 1;
     ctx.translate(footX, footY);
     if (tilt) ctx.rotate(tilt);
     // (those on the right turn toward the middle, as those on the left do)
@@ -551,7 +560,7 @@ export class BattleScene {
     if (white) filters.push('brightness(0) invert(1)');
     else if (dark > 0) filters.push(`brightness(${(1 - dark).toFixed(2)})`);
     if (filters.length) ctx.filter = filters.join(' ');
-    ctx.drawImage(!filters.length && b.poison && b.data.hp > 0 ? sickly(spr) : spr, -w / 2 - ext.off * scale * sx, -h + (BATTLE_PIC.below - 6) * scale * squash, w, h);
+    ctx.drawImage(!filters.length && b.poison && b.data.hp > 0 ? sickly(spr) : spr, -w / 2 - ext.off * scale * sx + part.x * w, -h + (BATTLE_PIC.below - 6) * scale * squash + part.y * h, part.w * w, part.h * h);
     ctx.restore();
     if (this.highlight === b) {
       ctx.fillStyle = '#fff';
@@ -691,8 +700,8 @@ export class BattleScene {
         }
       } else if (e.kind === 'toss') {
         // A wrapped sweet, spinning in an arc from the tamer to the wild one.
-        const x = ctx.canvas.width / 2 + (e.x - ctx.canvas.width / 2) * k;
-        const y = ctx.canvas.height + (e.y - ctx.canvas.height) * k - Math.sin(k * Math.PI) * 70;
+        const x = ctx.canvas.width / view.k / 2 + (e.x - ctx.canvas.width / view.k / 2) * k;
+        const y = ctx.canvas.height / view.k + (e.y - ctx.canvas.height / view.k) * k - Math.sin(k * Math.PI) * 70;
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(k * Math.PI * 4);
@@ -801,11 +810,11 @@ export class BattleScene {
       const cr = canvas.getBoundingClientRect();
       if (box && cr.width) {
         const r = box.el.getBoundingClientRect();
-        const k = canvas.width / cr.width;
+        const k = canvas.width / view.k / cr.width;
         return { x: (r.left + r.width / 2 - cr.left) * k, y: (r.bottom - cr.top) * k + 26 };
       }
     }
-    const p = this.posOf(b, canvas.width, canvas.height);
+    const p = this.posOf(b, canvas.width / view.k, canvas.height / view.k);
     const big = b.side === 'enemy' && sizeNo(b) > 1;
     return { x: p.x, y: p.y - (big ? extent(speciesOf(b.data).model, this.stance(b)).h / 2 : 30) * p.scale };
   }

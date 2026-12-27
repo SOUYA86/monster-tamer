@@ -1,6 +1,7 @@
 import { BATTLE_PIC, BATTLE_STAGE, FIELD_STAGE, HEADROOM, MARGIN, type Guard, type Picture, toCanvas, type Pose, type Turn, type Voxels, bendBody, turnHead, twistNeck, cellsExtent, composePose, inWideGrid, onStage, renderCells } from './Voxel';
 import { MODELS } from './Models';
-import type { Facing } from './Color';
+import { type Facing, parseHex } from './Color';
+import { renderSmooth } from './Smooth';
 import { stanceOf, styleOf } from './Stance';
 
 // Plays the voxel models' own idle and attack motions (Models.ts), drawn once per frame and kept.
@@ -192,8 +193,35 @@ const FX: Record<string, { rim: string; stamp: Stamp | null }> = {
   kaze: { rim: '#80ffc0', stamp: [[-1, 0, '#c0ffe0'], [0, 0, '#80ffc0'], [1, 0, '#80ffc0'], [2, -1, '#c0ffe0']] },
 };
 
-// (`k`: how many pixels a plain one is across.)
-function markVariant(src: Picture, fx: string, frame: number, k = 1): Picture {
+// The same signs on a picture as fine as the screen, `k` pixels to a plain one (its rim is drawn with it): soft dots,
+// behind the figure.
+function stampSmooth(p: Picture, fx: string, frame: number, k: number): void {
+  const def = FX[fx];
+  if (!def?.stamp || !p.at) return;
+  const W = p.width / p.at.w, H = p.height / p.at.h;
+  const x0 = (p.painted.x0 - p.at.x) * W, x1 = (p.painted.x1 - p.at.x) * W, y0 = (p.painted.y0 - p.at.y) * H, y1 = (p.painted.y1 - p.at.y) * H;
+  const R = 0.62 * k;
+  [[x0 - 2 * k, y0 + 4 * k], [x1 + 2 * k, y0 + k], [x1 + 1.5 * k, (y0 + y1) / 2 + 2 * k]].forEach(([sx, sy], n) => {
+    const lift = (frame + n * 4) % 6;
+    for (const [dx, dy, c] of def.stamp!) {
+      const [r, g, b] = parseHex(c);
+      const cx = sx + dx * k, cy = sy + (dy - lift) * k;
+      for (let y = Math.max(0, Math.floor(cy - R - 1)); y <= Math.min(p.height - 1, cy + R + 1); y++) for (let x = Math.max(0, Math.floor(cx - R - 1)); x <= Math.min(p.width - 1, cx + R + 1); x++) {
+        const i = (y * p.width + x) * 4;
+        const over = p.data[i + 3] / 255;
+        const under = Math.max(0, Math.min(1, R + 0.5 - Math.hypot(x + 0.5 - cx, y + 0.5 - cy))) * (1 - over);
+        const all = over + under;
+        if (under <= 0) continue;
+        p.data[i] = (p.data[i] * over + r * under) / all;
+        p.data[i + 1] = (p.data[i + 1] * over + g * under) / all;
+        p.data[i + 2] = (p.data[i + 2] * over + b * under) / all;
+        p.data[i + 3] = all * 255;
+      }
+    }
+  });
+}
+
+function markVariant(src: Picture, fx: string, frame: number): Picture {
   const def = FX[fx];
   if (!def) return src;
   const w = src.width;
@@ -220,14 +248,12 @@ function markVariant(src: Picture, fx: string, frame: number, k = 1): Picture {
   for (const [x, y] of rim) put(x, y, def.rim);
   if (def.stamp) {
     // Three signs around the upper half of the figure, drifting up as the frames go by.
-    const spots: Array<[number, number]> = [[x0 - 3 * k, y0 + 4 * k], [x1 + 3 * k, y0 + k], [x1 + 2 * k, Math.round((y0 + y1) / 2) + 2 * k]];
+    const spots: Array<[number, number]> = [[x0 - 3, y0 + 4], [x1 + 3, y0 + 1], [x1 + 2, Math.round((y0 + y1) / 2) + 2]];
     spots.forEach(([sx, sy], n) => {
       const lift = (frame + n * 4) % 6;
       for (const [dx, dy, c] of def.stamp!) {
-        for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) {
-          const x = sx + dx * k + a, y = sy + (dy - lift) * k + b;
-          if (!body(x, y)) put(x, y, c);
-        }
+        const x = sx + dx, y = sy + dy - lift;
+        if (!body(x, y)) put(x, y, c);
       }
     });
   }
@@ -273,9 +299,8 @@ function keepPose(key: string, cells: Uint8Array): void {
 // --- the wild ones in battle ---------------------------------------------------------------
 // They are drawn by a camera of their own (see BATTLE_PIC), in their stances. `broad` (1 or more) makes the figure and
 // the picture that many times as broad: a longer body, a wider stand. `zoom` is how many pixels are drawn for a plain
-// one: a large one is drawn with that many more of them, of finer cubes, instead of being blown up on the screen.
+// one: as many as the screen has there, with a smooth skin (see Smooth.ts); 1 is the plain picture, of cubes.
 export interface Look { name: string; color: string; facing: Facing; tints?: Record<string, string>; fx?: string; broad: number; zoom: number }
-const FINE_FROM = 1.3;
 
 // (to be called in the wide grid)
 export function battleCells(name: string, facing: Facing, kind: 'idle' | 'attack', frame: number, broad: number, keep = true): Uint8Array {
@@ -290,41 +315,72 @@ export function battleCells(name: string, facing: Facing, kind: 'idle' | 'attack
   return posed;
 }
 export function battlePicture(l: Look, kind: 'idle' | 'attack', frame: number): Picture {
-  const fine = l.zoom >= FINE_FROM;
+  const fine = l.zoom > 1;
   const pic = inWideGrid(() => {
     const cells = battleCells(l.name, l.facing, kind, frame, l.broad, !fine);
-    return onStage(BATTLE_STAGE, () => renderCells(cells, l.color, l.facing, l.tints, true, l.broad, l));
+    return onStage(BATTLE_STAGE, () => fine
+      ? renderSmooth(cells, l.color, l.facing, l.tints, l.broad, l.zoom, l.fx ? FX[l.fx]?.rim : undefined, l.fx ? 8 * l.zoom : 0)
+      : renderCells(cells, l.color, l.facing, l.tints, true, l.broad, l));
   }, fine ? 4 : 2);
-  return l.fx ? markVariant(pic, l.fx, frame, Math.max(1, Math.round(l.zoom))) : pic;
+  if (l.fx && !fine) return markVariant(pic, l.fx, frame);
+  if (l.fx) stampSmooth(pic, l.fx, frame, l.zoom);
+  return pic;
 }
 
-// The large ones are drawn on the side (Fine.worker.ts), as each frame of them takes several times as long; until the
-// first has come, and where that cannot be had, the plain picture is shown larger.
-type Set_ = { idle: Array<HTMLCanvasElement | undefined>; attack: Array<HTMLCanvasElement | undefined>; any: boolean };
+// They are drawn on the side (Fine.worker.ts, two of them where the machine has the cores), as a frame takes a tenth of
+// a second or more; until the first has come, and where that cannot be had, the plain picture is shown larger.
+type Set_ = { idle: Array<HTMLCanvasElement | undefined>; attack: Array<HTMLCanvasElement | undefined>; any: boolean; bytes: number };
 const fineSets = new Map<string, Set_>();
-let worker: Worker | null | undefined;
+let workers: Worker[] | null = null;
+let turn = 0; // whose turn it is to be given a figure
+let battleNo = 0;
+const KEEP = 80e6; // bytes of pictures kept from battle to battle
+// A battle begins: what it asks for is drawn before whatever is left of the last one's.
+export function newBattle(): void {
+  battleNo++;
+}
 const lookKey = (l: Look): string => JSON.stringify([l.name, l.color, l.facing.dx, l.facing.dy, l.tints ?? 0, l.fx ?? 0, l.broad, l.zoom]);
-function fineSet(l: Look): Set_ {
-  const key = lookKey(l);
-  let set = fineSets.get(key);
-  if (set) return set;
-  set = { idle: new Array(IDLE_FRAMES), attack: new Array(ATTACK_FRAMES), any: false };
-  fineSets.set(key, set);
-  if (fineSets.size > 8) fineSets.delete(fineSets.keys().next().value!);
-  if (worker === undefined) {
-    worker = null;
-    try {
-      worker = new Worker(new URL('./Fine.worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (e: MessageEvent<{ key: string; kind: 'idle' | 'attack'; frame: number; pic: Picture }>) => {
+// (started before the first battle, so that it need not wait for them)
+export function startWorkers(): Worker[] {
+  if (workers) return workers;
+  workers = [];
+  try {
+    const n = (navigator.hardwareConcurrency ?? 2) >= 4 ? 2 : 1;
+    for (let i = 0; i < n; i++) {
+      const w = new Worker(new URL('./Fine.worker.ts', import.meta.url), { type: 'module' });
+      w.onmessage = (e: MessageEvent<{ key: string; kind: 'idle' | 'attack'; frame: number; pic: Picture }>) => {
         const s = fineSets.get(e.data.key);
         if (!s) return;
         s[e.data.kind][e.data.frame] = toCanvas(e.data.pic);
         s.any = true;
+        s.bytes += e.data.pic.data.length;
+        let all = 0;
+        for (const x of fineSets.values()) all += x.bytes;
+        // (never those of a battle going on: there are three kinds in it at the most)
+        for (const [k, x] of fineSets) {
+          if (all <= KEEP || fineSets.size <= 3) break;
+          all -= x.bytes;
+          fineSets.delete(k);
+        }
       };
-      worker.onerror = () => { worker?.terminate(); worker = null; };
-    } catch { /* the plain ones will do */ }
+      w.onerror = () => { w.terminate(); workers = workers!.filter((x) => x !== w); };
+      workers.push(w);
+    }
+  } catch { /* the plain ones will do */ }
+  return workers;
+}
+function fineSet(l: Look): Set_ {
+  const key = lookKey(l);
+  let set = fineSets.get(key);
+  if (set) {
+    fineSets.delete(key);
+    fineSets.set(key, set); // (the last asked for, the last let go)
+    return set;
   }
-  worker?.postMessage({ key, look: l });
+  set = { idle: new Array(IDLE_FRAMES), attack: new Array(ATTACK_FRAMES), any: false, bytes: 0 };
+  fineSets.set(key, set);
+  const all = startWorkers();
+  if (all.length) all[turn++ % all.length].postMessage({ key, look: l, battle: battleNo });
   return set;
 }
 const nearest = (list: Array<HTMLCanvasElement | undefined>, at: number, round: boolean): HTMLCanvasElement | undefined => {
@@ -342,7 +398,7 @@ export function battleSprite(l: Look, motion: Motion): HTMLCanvasElement | null 
   if (!MODELS[l.name]) return null;
   const { kind: k, frame } = frameOf(motion);
   const kind = k === 'attack' ? 'attack' : 'idle';
-  if (l.zoom >= FINE_FROM) {
+  if (l.zoom > 1) {
     const set = fineSet(l);
     const c = set[kind][frame] ?? (set.any ? (kind === 'attack' ? nearest(set.attack, frame, false) : undefined) ?? nearest(set.idle, frame, true) : undefined);
     if (c) return c;
@@ -360,7 +416,7 @@ export function plainWidth(broad: number): number {
   return BATTLE_PIC.across * broad;
 }
 export function warmBattle(l: Look): void {
-  if (l.zoom >= FINE_FROM) { fineSet(l); return; }
+  if (l.zoom > 1) { fineSet(l); return; }
   for (let f = 0; f < IDLE_FRAMES; f++) warmQueue.push(() => battleSprite(l, { kind: 'idle', time: (f / IDLE_FRAMES) * IDLE_MS + 1 }));
 }
 export const FRAMES = { idle: IDLE_FRAMES, attack: ATTACK_FRAMES };

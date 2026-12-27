@@ -8,6 +8,7 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
 #app { display: flex; flex-direction: column; align-items: center; padding: 8px; gap: 8px; user-select: none; -webkit-user-select: none; }
 #screen { position: relative; width: min(100%, 720px, calc((100vh - 60px) * 720 / 528)); aspect-ratio: 720 / 528; container-type: inline-size; }
 #game-canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; border-radius: 6px; background: #000; }
+#game-canvas.fine { image-rendering: auto; }
 #ui { isolation: isolate; position: absolute; inset: 0; pointer-events: none; font-size: clamp(11px, 2.6cqw, 19px); }
 #ui > * { pointer-events: auto; }
 #mute { position: absolute; right: 6px; bottom: -0px; transform: translateY(100%); font: inherit; font-size: 12px; background: #333; color: #ccc; border: 1px solid #666; border-radius: 4px; padding: 2px 8px; margin-top: 4px; }
@@ -76,7 +77,7 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
 .konran { color: #f08080; margin-left: 0.3em; font-size: 0.8em; }
 .fuu { color: #c0c0c0; margin-left: 0.3em; font-size: 0.8em; }
 
-.panel.detail { right: 2%; top: 3%; width: 56%; font-size: 0.86em; }
+.panel.detail { right: 2%; top: 3%; width: 56%; max-height: 95%; overflow: hidden auto; font-size: 0.86em; }
 .portrait { float: right; width: 22%; margin: -0.6em -0.3em 0 0.4em; image-rendering: pixelated; }
 @media (orientation: portrait) { .menu.list { max-width: 44%; } .panel.detail { width: 52%; } } /* (narrow: a little more room for the list's notes) */
 .det-head { border-bottom: 1px solid #888; margin-bottom: 0.3em; display: flex; gap: 0.6em; align-items: baseline; flex-wrap: wrap; }
@@ -151,7 +152,13 @@ html, body { margin: 0; background: #101018; color: #fff; height: 100%; overscro
   .town-tabs::before { content: ''; order: -1; flex-basis: 100%; }
   .town-gold, .town-menu { order: -2; }
   .in-town .menu.list:not(.book) { right: 2%; max-width: none; max-height: 44%; }
-  .in-town .panel.detail { left: 2%; width: auto; top: 49%; }
+  .in-town .panel.detail { left: 2%; width: auto; top: 49%; max-height: 50%; }
+}
+
+/* (a short one: more of it for the details) */
+@media (pointer: coarse) and (orientation: portrait) and (max-height: 680px) {
+  .in-town .menu.list:not(.book) { max-height: 34%; }
+  .in-town .panel.detail { top: 38.5%; max-height: 60.5%; }
 }
 
 /* On-screen pad (touch screens). Upright: under the screen, cross key left, A/B right. Sideways: the

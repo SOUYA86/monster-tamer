@@ -222,21 +222,36 @@ function fitHelp(win: HTMLElement, list: HTMLElement, help: HTMLElement, hints: 
   help.style.flex = 'none';
 }
 
-// A panel whose contents change with the cursor: made as tall as the tallest of them, so it keeps one size.
+// A panel whose contents change with the cursor: made as tall as the tallest of them, so it keeps one size. Where that
+// is more than there is room for, its letters are made smaller, so that it never reaches over the keys under the screen
+// (the style sheet's max-height is the last resort: then it can be scrolled).
 export function fitPanel(p: HTMLElement, htmls: string[], extra?: () => HTMLElement): void {
   const probe = p.cloneNode(false) as HTMLElement;
   probe.style.visibility = 'hidden';
   probe.style.minHeight = '';
   root().appendChild(probe);
+  probe.style.fontSize = p.style.fontSize = '';
+  const room = parseFloat(getComputedStyle(probe).maxHeight) / 100;
+  const most = room > 0 ? root().clientHeight * room : Infinity;
+  probe.style.maxHeight = 'none';
+  const full = parseFloat(getComputedStyle(probe).fontSize) || 16;
+  let em = full;
   let tall = 0;
-  for (const h of new Set(htmls)) {
-    probe.innerHTML = h;
-    if (extra) probe.prepend(extra());
-    tall = Math.max(tall, probe.getBoundingClientRect().height);
+  for (let k = 100; k >= 68; k -= 4) {
+    em = (full * k) / 100;
+    probe.style.fontSize = `${em}px`;
+    tall = 0;
+    for (const h of new Set(htmls)) {
+      probe.innerHTML = h;
+      if (extra) probe.prepend(extra());
+      tall = Math.max(tall, probe.getBoundingClientRect().height);
+      if (tall > most && k > 68) break;
+    }
+    if (tall <= most) break;
   }
   probe.remove();
-  const em = parseFloat(getComputedStyle(p).fontSize) || 16;
-  p.style.minHeight = `${tall / em}em`;
+  p.style.fontSize = em === full ? '' : `${(em / (parseFloat(getComputedStyle(root()).fontSize) || 16)).toFixed(3)}em`;
+  p.style.minHeight = `min(${tall / em}em, ${getComputedStyle(p).maxHeight})`; // (also once the phone is turned round)
 }
 
 export async function confirm(question: string): Promise<boolean> {

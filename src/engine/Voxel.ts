@@ -67,6 +67,7 @@ export function onStage<T>(stage: Stage, f: () => T): T {
   set(stage.across * RES, stage.high * RES, stage.below * RES);
   try { return f(); } finally { set(was[0], was[1], 0); }
 }
+export const gridNow = () => ({ NX, NY, NZ, RES, LIFT });
 // The rows a character's sprite has above its tile: the camera looks down, so a tall figure's head rises past the
 // top of a square image. (Items stay low, and square.)
 export const HEADROOM = 10 * PLAIN;
@@ -77,7 +78,7 @@ const ELEVATION = (36 * Math.PI) / 180;
 const GROUND_ROW = 21 * PLAIN;
 
 // Light comes from the upper left, a little toward the viewer.
-const LIGHT = (() => {
+export const LIGHT = (() => {
   const l: [number, number, number] = [-0.45, -0.5, 0.75];
   const len = Math.hypot(...l);
   return l.map((v) => v / len) as [number, number, number];
@@ -476,6 +477,8 @@ export class Voxels {
             const owner = this.parts.find((p) => p.cells[this.index(i, j, k)]);
             if (owner) {
               this.set(i, j, k, mat, owner);
+              // (among fine cubes a little deeper, so that it has no holes when it is turned)
+              if (RES > PLAIN) for (let q = 1; q < RES - 1 && j + q < NY && owner.cells[this.index(i, j + q, k)]; q++) this.set(i, j + q, k, mat, owner);
               break;
             }
           }
@@ -504,6 +507,7 @@ export class Voxels {
             const owner = this.parts.find((p) => p.cells[this.index(i, j, k)]);
             if (owner) {
               this.set(i, j, k, mat, owner);
+              if (RES > PLAIN) for (let q = 1; q < RES - 1 && k - q >= 0 && owner.cells[this.index(i, j, k - q)]; q++) this.set(i, j, k - q, mat, owner);
               break;
             }
           }
@@ -1024,12 +1028,12 @@ function trace(cells: Uint8Array, o: number[], d: number[], box: number[]): Hit 
 
 // Shadows lean toward a deep violet and highlights toward a warm white, as a painter shades: the colours stay rich
 // in the dark instead of going to grey.
-const SHADE: Rgb = [22, 14, 54];
-const SHINE: Rgb = [255, 246, 216];
+export const SHADE: Rgb = [22, 14, 54];
+export const SHINE: Rgb = [255, 246, 216];
 // The materials that are metal (steel, gold, and the hero's armor and weapon): they flash where they face the light.
-const METAL = new Set(['t', 'i', 'y', 'Q', 'U', 'V', 'P', 'W']);
+export const METAL = new Set(['t', 'i', 'y', 'Q', 'U', 'V', 'P', 'W']);
 // A second, faint light from behind on the right picks out the edge that the main light leaves dark.
-const RIM = (() => {
+export const RIM = (() => {
   const l: [number, number, number] = [0.62, 0.5, 0.3];
   const len = Math.hypot(...l);
   return l.map((v) => v / len) as [number, number, number];
@@ -1055,9 +1059,9 @@ function colorOf(palette: Record<string, string>, mat: string, intensity: number
 
 // The camera of a battle: low, looking up at them more than down, and close by, so that what is thrust toward it looms.
 // (Its height above the horizon, how far off it is and the height it looks at, in units.)
-const LOW = (19 * Math.PI) / 180;
-const NEARBY = 46;
-const AIM = 9;
+export const LOW = (19 * Math.PI) / 180;
+export const NEARBY = 46;
+export const AIM = 9;
 export interface View { zoom: number }
 // The picture it gives, in plain pixels: rows above the ground's middle and below it, and the breadth.
 export const BATTLE_PIC = { above: 104, below: 30, across: 132 };
@@ -1096,7 +1100,9 @@ export function cellsExtent(cells: Uint8Array, facing: Facing): { x0: number; x1
 // color. With `shadow`, the floor under the figure is darkened where it stands (or
 // hovers) over it. `broad` draws it that many times as broad (and the picture with it). With `view`, it is seen by the
 // camera of a battle, in `zoom` pixels to a plain one.
-export interface Picture { width: number; height: number; data: Uint8ClampedArray<ArrayBuffer>; painted: Painted }
+export interface Picture { width: number; height: number; data: Uint8ClampedArray<ArrayBuffer>; painted: Painted; at?: Place }
+// Where a picture that holds only the figure's own part lies in the whole one, in shares of its width and height.
+export interface Place { x: number; y: number; w: number; h: number }
 // What of it the figure takes up, in shares of its width and height.
 export interface Painted { x0: number; x1: number; y0: number; y1: number }
 export function renderCells(cells: Uint8Array, base: string, facing: Facing, tints?: Record<string, string>, shadow = false, broad = 1, view: View | null = null): Picture {
@@ -1242,11 +1248,17 @@ const PAINTED = new WeakMap<HTMLCanvasElement, Painted>();
 export function paintedOf(c: HTMLCanvasElement): Painted {
   return PAINTED.get(c) ?? { x0: 0, x1: 1, y0: 0, y1: 1 };
 }
+const PLACES = new WeakMap<HTMLCanvasElement, Place>();
+const WHOLE: Place = { x: 0, y: 0, w: 1, h: 1 };
+export function placeOf(c: HTMLCanvasElement): Place {
+  return PLACES.get(c) ?? WHOLE;
+}
 export function toCanvas(p: Picture): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = p.width;
   canvas.height = p.height;
   PAINTED.set(canvas, p.painted);
+  if (p.at) PLACES.set(canvas, p.at);
   canvas.getContext('2d')?.putImageData(new ImageData(p.data, p.width, p.height), 0, 0);
   return canvas;
 }

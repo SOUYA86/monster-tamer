@@ -16,9 +16,10 @@ import { Battle, type Battler } from './game/Battle';
 import { type TownRow, TownView } from './game/TownView';
 import { BattleScene, ranchShare, wait } from './game/BattleScene';
 import { arenaKinds, arenaTeam, boutLevel, isBigBout, restAfter } from './game/Arena';
+import { view } from './engine/View';
 import { block, confirm, fitPanel, hideMessage, menu, panel, say, uiBusy, uiKey, type MenuItem } from './game/Ui';
 import { isMuted, music, setMuted, sfx, sound, unlockAudio } from './game/Sfx';
-import { SPRITE_H, SPRITE_W, fitSprite, getSprite, putSprite, tickWarm, warm, warmLeft } from './engine/Sprite';
+import { SPRITE_H, SPRITE_W, fitSprite, getSprite, putSprite, startWorkers, tickWarm, warm, warmLeft } from './engine/Sprite';
 
 // The game: title, field, town services and battles, wired together.
 
@@ -33,17 +34,33 @@ ctx.imageSmoothingEnabled = false;
 const screenEl = document.getElementById('screen')!;
 const isLandscape = () => getComputedStyle(screenEl).getPropertyValue('--land').trim() === '1';
 let hudX = 8;
+let fighting = false; // whether the battle is on the canvas
+let landW = canvas.width; // the width of the land shown (the canvas has more pixels in a battle)
 function fitCanvas(): void {
   const r = screenEl.getBoundingClientRect();
   if (!r.height) return;
   const land = isLandscape();
   const w = land ? Math.max(VIEW_W * TILE, Math.min(1300, Math.round((VIEW_H * TILE * r.width) / r.height))) : VIEW_W * TILE;
-  if (w !== canvas.width) {
-    canvas.width = w;
-    ctx.imageSmoothingEnabled = false;
-  }
+  landW = w;
+  const shown = land ? r.height : (canvas.getBoundingClientRect().width * VIEW_H) / VIEW_W;
+  view.sharp = Math.max(1, Math.min(2, (shown * (window.devicePixelRatio || 1)) / (VIEW_H * TILE)));
+  sizeCanvas();
   // The place and gold go where the windows start, clear of a notch.
   hudX = land ? Math.round(((document.getElementById('ui')!.getBoundingClientRect().left - r.left) * w) / r.width) + 8 : 8;
+}
+// A battle is drawn with as many pixels as the screen has (its monsters are made for that); the rest is made of
+// pixels of one size, and has just those.
+function sizeCanvas(): void {
+  const k = fighting ? view.sharp : 1;
+  const w = Math.round(landW * k);
+  const h = Math.round(VIEW_H * TILE * k);
+  if (w === canvas.width && h === canvas.height) return;
+  view.k = k;
+  canvas.width = w;
+  canvas.height = h;
+  canvas.classList.toggle('fine', k > 1);
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.imageSmoothingEnabled = false;
 }
 new ResizeObserver(fitCanvas).observe(screenEl);
 window.addEventListener('resize', fitCanvas);
@@ -1928,6 +1945,8 @@ function frame(time: number): void {
   const off = time % 800 > 500;
   if (off !== blinkOff) uiRoot.classList.toggle('blink', (blinkOff = off));
   syncMapBtn();
+  fighting = scene === 'battle' && !!battle;
+  sizeCanvas();
   const dt = Math.min(50, time - last);
   last = time;
   if (scene === 'field' && map) {
@@ -1979,6 +1998,7 @@ async function boot(): Promise<void> {
     for (const dy of [1, -1]) warm(sp.model, sp.color, { dx: 0, dy }, sp.tints, sp.variant);
   }
   askFrame();
+  setTimeout(startWorkers, 1500);
   void title();
 }
 void boot();
