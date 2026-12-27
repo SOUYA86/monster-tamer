@@ -6,24 +6,26 @@ import type { Guard, Voxels } from './Voxel';
 
 type V = [number, number, number];
 export type Style =
-  | 'strike' | 'claws' | 'guard' | 'proud' | 'spell' | 'low' // on two legs, with arms
+  | 'strike' | 'claws' | 'guard' | 'proud' | 'spell' | 'low' | 'loom' // on two legs, with arms
   | 'pounce' | 'rear' | 'stomp' // on four
   | 'wings' | 'swoop' // with wings
   | 'leap' // fish
-  | 'coil' | 'sway' | 'tilt' // of one piece: about to jump, leaning with a swing, up on an edge
+  | 'coil' | 'sway' | 'tilt' | 'face' // of one piece: about to jump, leaning with a swing, up on an edge, its upper side turned to you
   | 'none';
 
 const FIGHT: Style[] = ['guard', 'claws', 'strike', 'spell', 'proud', 'low'];
-const BEAST: Style[] = ['pounce', 'stomp', 'pounce'];
+const BEAST: Style[] = ['pounce', 'stomp', 'rear'];
 const LUMP: Style[] = ['coil', 'sway'];
 
 // Where the usual one would not suit.
 const STYLES: Record<string, Style> = {
-  nautilus: 'tilt', swordfish: 'sway', dolphin: 'tilt', kiwi: 'tilt', gecko: 'tilt', knighthead: 'tilt',
+  nautilus: 'tilt', swordfish: 'sway', dolphin: 'sway', kiwi: 'sway', gecko: 'tilt', knighthead: 'tilt',
   hannya: 'sway', seaotter: 'sway', orca: 'sway', narwhal: 'wings', plesio: 'sway', walrus: 'sway', // (some in a pool of their own)
   starfish: 'claws', trumpeter: 'claws', domehead: 'claws', werebeast: 'claws', tenome: 'claws', lobster: 'claws',
-  silverknight: 'guard', lizardman: 'guard', blackknight: 'guard', nurari: 'guard', faceless: 'guard',
-  samurai: 'strike', endking: 'strike', headless: 'strike', mermaid: 'spell', kaguya: 'spell',
+  silverknight: 'guard', lizardman: 'guard', blackknight: 'loom', nurari: 'guard', faceless: 'guard',
+  sumotoad: 'loom', gorilla: 'loom', treant: 'loom', seamonk: 'loom', wall: 'loom', boulder: 'loom', lavagolem: 'loom', blockgolem: 'loom', troll: 'loom', minotaur: 'loom', cyclops: 'loom', genie: 'loom', kingdragon: 'loom', golem: 'loom', machina: 'loom', berserker: 'loom', dungeonlord: 'loom',
+  rafflesia: 'face', flatfish: 'face', manta: 'face', crocodile: 'coil', giraffe: 'stomp', trex: 'low', // (the giants)
+  samurai: 'strike', endking: 'loom', headless: 'strike', mermaid: 'spell', kaguya: 'spell',
 };
 
 // Things: up on an edge.
@@ -91,7 +93,8 @@ export function stanceOf(m: Voxels, style: Style, w: number, turned: boolean): G
   const armed: 'L' | 'R' = count(`${limb}.L`) > count(`${limb}.R`) * 1.12 ? 'L' : 'R';
   const s = armed === 'R' ? 1 : -1;
   let yaw = 0, twist = 0, leanX = 0, leanY = 0, sway = 0, head = 0.85, nod = 0, cock = 0.1;
-  let dip = 0, hump = 0;
+  // How much taller than at rest, how much its foot spreads, and how far it is off the ground.
+  let tall = 1, flare = 0, hop = 0;
   const tilt: Array<[V, number]> = [];
   let tiltAt: V = [0, 0, 0];
 
@@ -106,7 +109,10 @@ export function stanceOf(m: Voxels, style: Style, w: number, turned: boolean): G
       for (const [n, at] of Object.entries(HELD)) if (at === side && by.has(n) && !(n === 'orb' && by.get(n)!.lo[2] < 20)) joints.set(n, { c: p.pivot, r });
     }
   };
+  let stoop = 0;
   const legs = (wide: number, stride: number): void => {
+    const p = by.get('leg.R');
+    if (p) stoop = Math.max(0, p.pivot[2] - p.lo[2]) * (1 - Math.cos(wide * w) * Math.cos(stride * w)) * 0.8;
     for (const side of ['R', 'L'] as const) {
       const k = side === 'R' ? 1 : -1;
       set(`leg.${side}`, mul(about(Y, -k * wide * w), about(X, (side === armed ? 1 : -1) * stride * w)));
@@ -126,7 +132,7 @@ export function stanceOf(m: Voxels, style: Style, w: number, turned: boolean): G
       const p = by.get(`wing.${side}`);
       if (!p) continue;
       const k = side === 'R' ? 1 : -1;
-      set(p.name, toward([p.mid[0] - p.pivot[0], p.mid[1] - p.pivot[1], p.mid[2] - p.pivot[2]], turned ? [0.4 * k, 0.8, 0.7] : [up[0] * k, up[1], up[2]], most, w)); // (seen from the side: swept back)
+      set(p.name, toward([p.mid[0] - p.pivot[0], p.mid[1] - p.pivot[1], p.mid[2] - p.pivot[2]], turned ? [0.75 * k, 0.5, 0.95] : [up[0] * k, up[1], up[2]], most, w)); // (seen from the side: swept back)
     }
   };
   const tail = (up: number, aside: number): void => {
@@ -134,29 +140,45 @@ export function stanceOf(m: Voxels, style: Style, w: number, turned: boolean): G
   };
 
   switch (style) {
-    case 'strike': arms([0.45, 0.1, 0.9], [0.35, -1, 0.15]); legs(0.26, 0.42); yaw = 0.35; twist = 0.35; leanY = 2.2; leanX = -0.8; cock = -0.12; break;
-    case 'claws': arms([0.85, -0.45, 0.65], [0.85, -0.45, 0.45]); legs(0.34, 0.2); yaw = 0.15; twist = 0.25; leanY = 3; nod = -0.1; cock = 0.14; break;
-    case 'guard': arms([0.75, -0.55, -0.1], [0.3, -1, 0.4]); legs(0.28, 0.4); yaw = 0.4; twist = 0.3; leanY = 1.6; leanX = -1; break;
-    case 'proud': arms([0.95, -0.35, 0.1], [0.8, 0.1, -0.65]); legs(0.3, 0.15); yaw = 0.4; twist = 0.25; leanY = -1.2; leanX = 1.2; nod = 0.12; cock = 0.16; break;
-    case 'spell': arms([0.5, -0.45, 0.85], [0.95, -0.45, 0.05]); legs(0.24, 0.35); yaw = 0.3; twist = 0.35; leanX = -1.6; leanY = 0.8; cock = -0.14; break;
-    case 'low': arms([0.75, 0.75, 0.1], [0.5, -0.9, -0.15]); legs(0.38, 0.55); yaw = 0.45; twist = 0.35; leanY = 3.6; leanX = -1; nod = -0.25; break;
-    case 'pounce': paws(0.35, 0.35, 0.3); yaw = 0.6; dip = 2.2; hump = 1; nod = 0.28; tail(-0.5, 0.35); wings([0.8, 0.2, 0.75], 0.8); break;
-    case 'stomp': paws(0.1, 0.25, 0.18, 0.95); yaw = 0.6; hump = -0.5; dip = -0.6; nod = 0.22; tail(-0.4, -0.4); wings([0.8, 0.2, 0.75], 0.8); break;
-    case 'rear': paws(0.75, -0.2, 0.15, 0.5); yaw = 0.55; tilt.push([X, -0.5]); tiltAt = [0, all.hi[1] * 0.6, 0]; nod = 0.4; tail(0.3, 0.4); wings([0.8, 0.2, 0.75], 0.8); break;
-    case 'wings': wings([0.85, 0.05, 0.6], 1.5); legs(0.2, 0.45); yaw = 0.35; leanY = 1.8; leanX = -0.8; nod = -0.05; tail(-0.35, 0.3); break;
-    case 'swoop': wings([0.85, 0.1, 0.6], 0.7); yaw = 0.35; tilt.push([Y, 0.2], [X, 0.15]); legs(0.25, 0.4); tail(-0.3, 0.3); break;
-    case 'leap': yaw = 0.5; tilt.push([X, -0.3], [Y, -0.16]); tail(0.1, 0.55); for (const side of ['R', 'L']) set(`fin.${side}`, about(Y, (side === 'R' ? -1 : 1) * 0.35 * w)); break;
-    case 'coil': yaw = 0.25; twist = 0.35; leanY = H * 0.13; leanX = -H * 0.09; legs(0.25, 0.4); break;
-    case 'sway': yaw = 0.2; twist = 0.4; sway = H * 0.09; leanX = H * 0.12; leanY = H * 0.05; legs(0.25, 0.4); break;
-    case 'tilt': yaw = 0.35; tilt.push([Y, -0.17]); leanX = -0.6; legs(0.2, 0.4); break;
+    // (a weapon or a fist far back over the head, the other hand thrust at you)
+    case 'strike': arms([0.35, 0.3, 1], [0.55, -1, -0.15], 2.7); legs(0.4, 0.6); yaw = 0.55; twist = 0.5; leanY = 3.4; leanX = -2.2; tall = 1.06; cock = -0.16; break;
+    // (both hands up and out, towering over you)
+    case 'claws': arms([0.75, -0.5, 0.95], [0.95, -0.7, 0.35], 2.5); legs(0.52, 0.3); yaw = 0.25; twist = 0.35; leanY = 4.6; leanX = 1; tall = 1.1; nod = -0.08; cock = 0.2; break;
+    // (low behind the leading hand, the other drawn back)
+    case 'guard': arms([0.85, 0.55, 0.35], [0.5, -1, -0.05], 2.2); legs(0.45, 0.65); yaw = 0.6; twist = 0.45; leanY = 3; leanX = -2.4; break;
+    // (arms flung open, the chest out)
+    case 'proud': arms([1, -0.25, 0.75], [1, 0.15, -0.2], 2.3); legs(0.45, 0.25); yaw = 0.45; twist = 0.4; leanY = -1.6; leanX = 2.4; tall = 1.12; nod = 0.16; cock = 0.22; break;
+    case 'spell': arms([0.3, -0.35, 1], [0.9, -0.85, 0.15], 2.6); legs(0.38, 0.5); yaw = 0.45; twist = 0.5; leanX = -2.8; leanY = 1.8; tall = 1.08; cock = -0.2; break;
+    // (for the giants: arms flung wide, the whole breadth of it coming down on you)
+    case 'loom': arms([1, -0.55, 0.5], [1, -0.75, 0.05], 2.4); legs(0.55, 0.3); yaw = 0.2; twist = 0.4; leanY = 4.4; leanX = 1.6; nod = -0.05; cock = 0.18; break;
+    // (a dash, close to the ground)
+    case 'low': arms([0.7, 0.9, 0.55], [0.4, -1, 0], 2.4); legs(0.5, 0.85); yaw = 0.65; twist = 0.5; leanY = 5.6; leanX = -2.2; tall = 0.97; nod = -0.3; break;
+    // (in the middle of its leap: the forepaws reaching for you, the hind legs still pushing off)
+    case 'pounce': paws(0.4, 0.7, 0.28, 0.5); yaw = 0.6; tilt.push([X, -0.36], [Y, -0.12]); tiltAt = [0, all.hi[1] * 0.7, 0]; nod = 0.1; tail(-0.7, 0.5); wings([0.8, 0.3, 0.9], 1.1); break;
+    // (one forepaw high, about to come down)
+    case 'stomp': paws(0.05, 0.4, 0.3, 1.35); yaw = 0.7; tilt.push([X, -0.24], [Y, 0.1]); tiltAt = [0, all.hi[1] * 0.7, 0]; nod = 0.12; tail(-0.6, -0.6); wings([0.8, 0.3, 0.9], 1.1); break;
+    // (up on its hind legs)
+    case 'rear': paws(0.7, 0.55, 0.3, 0.6); yaw = 0.55; tilt.push([X, -0.75]); tiltAt = [0, all.hi[1] * 0.6, 0]; nod = -0.35; tail(0.5, 0.5); wings([0.8, 0.3, 0.9], 1.1); break;
+    // (the wings thrown up and wide, the breast toward you)
+    case 'wings': wings([0.85, -0.1, 0.8], 2); legs(0.4, 0.7); yaw = 0.4; twist = 0.25; leanY = 2.6; leanX = -1.8; tall = 1.08; nod = -0.05; cock = 0.18; tail(-0.5, 0.45); break;
+    // (banking in a dive)
+    case 'swoop': wings([0.85, 0.1, 0.75], 1); yaw = 0.45; tilt.push([Y, 0.38], [X, 0.12]); legs(0.35, 0.6); tail(-0.4, 0.5); break;
+    // (out of the water, the body flung round)
+    case 'leap': yaw = 0.45; twist = 0.15; tilt.push([X, -0.5], [Y, -0.3]); tail(0.2, 0.85); for (const side of ['R', 'L']) set(`fin.${side}`, about(Y, (side === 'R' ? -1 : 1) * 0.6 * w)); break;
+    // (surging up and over at you like a wave)
+    case 'coil': yaw = -0.12; twist = 0.75; leanY = H * 0.34; leanX = -H * 0.14; tall = 1.22; flare = 0.16; legs(0.4, 0.6); break;
+    case 'sway': yaw = -0.2; twist = 0.9; sway = H * 0.17; leanX = H * 0.2; leanY = H * 0.16; tall = 1.14; flare = 0.1; legs(0.4, 0.6); break;
+    case 'face': yaw = 0.15; tilt.push([X, 0.7], [Y, 0.22]); hop = 1; break;
+    // (flung up on one corner)
+    case 'tilt': yaw = 0.3; tilt.push([Y, -0.36], [X, 0.12]); leanX = -1; legs(0.35, 0.6); hop = 1.2; break;
   }
   // One that is long and low keeps its face up, or it would only show its back.
-  const long = all.hi[1] - all.lo[1] > H * 1.1;
+  const long = all.hi[1] - all.lo[1] > all.hi[2] * 1.1;
   const face = by.get('head');
-  if (long && (style === 'coil' || style === 'sway')) { leanY = 0; leanX *= 0.6; yaw = 0.4; tilt.push([X, -0.2]); }
+  if (long && (style === 'coil' || style === 'sway')) { leanY = 0; leanX *= 0.6; yaw = 0.3; twist = 0.25; tall = 1; tilt.push([X, -0.55], [Y, 0.15]); }
   if (style === 'wings' && face && face.mid[2] < 11) leanY = 0;
-  if ((style === 'pounce' || style === 'stomp') && (by.has('mid.R') || (face ? face.mid[2] < 7.5 : long))) { dip = 0; hump = 0; yaw = 0.5; tilt.push([X, -0.2]); nod = 0.2; }
-  if (turned) { yaw = 0; twist *= 0.4; head = 0; cock = 0; }
+  // (a giant's weight shows in it: it does not come so far off the ground)
+  if (turned) { for (const t of tilt) t[1] *= t[0] === X ? 0.6 : 0.3; yaw = 0; twist *= 0.4; head = 0; cock = 0; }
   yaw *= s; twist *= s; leanX *= s; sway *= s; cock *= s;
 
   // The head keeps looking at you, however the body is turned; what sits on it goes along.
@@ -173,15 +195,12 @@ export function stanceOf(m: Voxels, style: Style, w: number, turned: boolean): G
   const row = (z: number) => {
     const c = curve(z);
     const a = (yaw + twist * c) * w;
-    return { c: Math.cos(a), s: Math.sin(a), x: (leanX * c + sway * Math.sin(Math.max(0, Math.min(1, z / top)) * Math.PI)) * 2 * w, y: -leanY * c * 2 * w };
+    return { c: Math.cos(a), s: Math.sin(a), x: (leanX * c + sway * Math.sin(Math.max(0, Math.min(1, z / top)) * Math.PI)) * 2 * w, y: -leanY * c * 2 * w, k: 1 + flare * w * (1 - 2 * Math.max(0, Math.min(1, z / top))) };
   };
   const ROWS = 90, FIRST = 20; // (heights -20 .. 70)
   const rows = Array.from({ length: ROWS * 2 }, (_, i) => row(i / 2 - FIRST));
   const at = (z: number) => rows[Math.max(0, Math.min(rows.length - 1, Math.round((z + FIRST) * 2)))];
-  // A beast's front goes down and its back up (by so much, at the ends), the legs giving way to it.
-  const y0 = all.lo[1] * 2, y1 = all.hi[1] * 2;
-  const leg = 10;
-  const drop = (y: number): number => { const f = Math.max(0, Math.min(1, (y - y0) / (y1 - y0 || 1))); return (-dip * (1 - f) + hump * f) * 2 * w; };
+  const high = 1 + (tall - 1) * w;
   const T = tilt.reduce((r, [n, a]) => mul(about(n, a * w), r), about(X, 0));
   const tilts = tilt.length > 0;
   // (tilted, it stands on its lowest edge)
@@ -195,33 +214,36 @@ export function stanceOf(m: Voxels, style: Style, w: number, turned: boolean): G
         low = Math.min(low, T[6] * (x * 2 * 0.75 - c0[0]) + T[7] * (y * 2 * 0.75 - c0[1]) + T[8] * p.lo[2] * 2);
       }
     }
-    up = style === 'rear' ? 0 : -low;
+    up = /rear|pounce|stomp/.test(style) ? 0 : -low;
   }
+  // (with its legs apart, it comes down until it stands on them)
+  up += hop * 2 * w - stoop * 2;
   return {
     joints,
     forward: (p) => {
       let [x, y, z] = p;
-      if (dip || hump) z += drop(y) * Math.max(0, Math.min(1, z / leg));
       if (tilts) {
         const d = [x - c0[0], y - c0[1], z];
         x = c0[0] + T[0] * d[0] + T[1] * d[1] + T[2] * d[2];
         y = c0[1] + T[3] * d[0] + T[4] * d[1] + T[5] * d[2];
-        z = T[6] * d[0] + T[7] * d[1] + T[8] * d[2] + up;
+        z = T[6] * d[0] + T[7] * d[1] + T[8] * d[2];
       }
+      z = z * high + up;
       const r = at(z);
+      x *= r.k;
+      y *= r.k;
       return [r.c * x - r.s * y + r.x, r.s * x + r.c * y + r.y, z];
     },
     back: (p) => {
       const r = at(p[2]);
       const a = p[0] - r.x, b = p[1] - r.y;
-      let x = r.c * a + r.s * b, y = -r.s * a + r.c * b, z = p[2];
+      let x = (r.c * a + r.s * b) / r.k, y = (-r.s * a + r.c * b) / r.k, z = (p[2] - up) / high;
       if (tilts) {
-        const d0 = x - c0[0], d1 = y - c0[1], d2 = z - up;
+        const d0 = x - c0[0], d1 = y - c0[1], d2 = z;
         x = c0[0] + T[0] * d0 + T[3] * d1 + T[6] * d2;
         y = c0[1] + T[1] * d0 + T[4] * d1 + T[7] * d2;
         z = T[2] * d0 + T[5] * d1 + T[8] * d2;
       }
-      if (dip || hump) { const d = drop(y); z = z >= leg + d ? z - d : z > 0 ? (z * leg) / (leg + d) : z; }
       p[0] = x;
       p[1] = y;
       p[2] = z;
