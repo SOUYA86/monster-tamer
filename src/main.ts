@@ -14,7 +14,7 @@ import {
 import { drawFloorMap, lookAround, mapShown, toggleMap } from './game/FloorMap';
 import { Battle, type Battler } from './game/Battle';
 import { type TownRow, TownView } from './game/TownView';
-import { BattleScene, ranchShare, wait } from './game/BattleScene';
+import { BattleScene, foresee, ranchShare, wait } from './game/BattleScene';
 import { arenaKinds, arenaTeam, boutLevel, isBigBout, restAfter } from './game/Arena';
 import { view } from './engine/View';
 import { block, confirm, fitPanel, hideMessage, menu, panel, say, uiBusy, uiKey, type MenuItem } from './game/Ui';
@@ -77,6 +77,7 @@ let town: TownView | null = null; // its window, while the player is in town
 let busy = false; // an event is playing on the field
 let fade = 0; // 0..1 black over the screen
 let stepsSinceFight = 0;
+let nextWild: { at: string; foes: MonsterData[] } | null = null; // who comes out next (drawn while you walk)
 
 const PLAYER_MODEL = 'traveler';
 const PLAYER_COLOR = '#3a6ab0';
@@ -280,6 +281,7 @@ function enterMap(m: FieldMap, x: number, y: number): void {
   st.x = x;
   st.y = y;
   stepsSinceFight = 0;
+  setTimeout(lookAhead, 600);
   for (const mon of st.party) {
     const sp = speciesOf(mon);
     for (const dy of [-1, 1]) warm(sp.model, sp.color, { dx: 0, dy }, sp.tints, sp.variant);
@@ -876,12 +878,14 @@ async function enterArena(from: number): Promise<void> {
   let gold = 0;
   let wins = 0;
   let lost = false;
+  let next = arenaTeam(from);
   for (let n = from; ; n++) {
-    const foes = arenaTeam(n);
+    const foes = next;
     for (const f of foes) if (!st.seen.includes(f.species)) st.seen.push(f.species);
+    await drawCurtain(false);
+    battle?.close();
     battle = new BattleScene(st.party, foes, null, false, null, true, 1, n);
-    scene = 'battle';
-    fade = 0;
+    await openCurtain(battle);
     const outcome = await battle.run(isBigBout(n) ? `第${n}戦！ 強敵 ${foes[0].name}${foes.length > 1 ? 'たち' : ''}が 立ちはだかる！` : `第${n}戦！ ${foes.map((f) => f.name).join('と ')}が あいてだ！`);
     if (outcome !== 'win') {
       lost = outcome === 'lose';
@@ -900,12 +904,12 @@ async function enterArena(from: number): Promise<void> {
     a.far = Math.max(a.far, n);
     if (run) a.run = Math.max(a.run, n);
     battle.cheer();
+    foresee((next = arenaTeam(n + 1)), false);
     await block(say(`第${n}戦 とっぱ！`, { auto: 700 }));
     restAfter(st.party, n, !run);
     battle.refresh();
     save(st);
     if (!(await nextBout(n, run))) break;
-    battle.close();
   }
   if (lost) sfx.lose();
   await say(lost ? 'なかまたちは 力つきた…' : wins ? 'ここで きりあげることに した。' : '第1歩を ふみだせずに おわった…');
@@ -1232,10 +1236,11 @@ async function tamer(o: FieldObj): Promise<void> {
   const places = ([id]: [string, number, number]) => sizeOf(speciesOf({ species: id }));
   let team = fitting(f.team!, placesOf(st.party), places);
   if (!team.length) team = [[...f.team!].sort((a, b) => places(a) - places(b))[0]];
+  const foes = team.map(([id, lv, plus]) => createMonster(id, lv, plus));
+  foresee(foes, false);
   await say([`${who}「きみも まもの使いか！ ひとつ 手合わせ しないか？」`, `（あいて: Lv${team[0][1]}くらいの まもの ${team.length}匹。負けても ぜんめつには ならない）`]);
   if (!(await confirm('手合わせを しますか？'))) return;
   hideMessage();
-  const foes = team.map(([id, lv, plus]) => createMonster(id, lv, plus));
   const outcome = await fight(foes, map.area, false, `${who}が しょうぶを しかけてきた！`, true);
   busy = true;
   if (outcome === 'win') {
@@ -1537,7 +1542,7 @@ function pickWeighted<T>(list: Array<[T, number]>): T {
 
 // Wild monsters are a little weaker than raised ones (their stats x0.55).
 
-async function wildBattle(area: Area): Promise<void> {
+function wildFoes(area: Area): MonsterData[] {
   const r = Math.random();
   // (in places: a big one stands for as many as it takes)
   const most = Math.min(3, placesOf(st.party) + 1);
@@ -1553,6 +1558,23 @@ async function wildBattle(area: Area): Promise<void> {
     const lv = lo + Math.floor(Math.random() * (hi - lo + 1));
     foes.push(wildOne(area, id, lv));
   }
+  return foes;
+}
+// (the same place, and as much room in the party)
+const wildAt = (area: Area): string => [area.id, map.floor, ...floorLevels(area, map.floor), placesOf(st.party)].join('|');
+// Settles who will be met next on this floor, so that their pictures can be made before it comes to that.
+function lookAhead(): void {
+  const area = map?.area;
+  if (scene !== 'field' || battle || !area) return;
+  if (map.floor < area.floors) {
+    if (nextWild?.at !== wildAt(area)) nextWild = { at: wildAt(area), foes: wildFoes(area) };
+    foresee(nextWild.foes, false);
+  } else if (map.objs.some((o) => o.kind === 'boss')) foresee(bossTeam(area), true);
+}
+
+async function wildBattle(area: Area): Promise<void> {
+  const foes = nextWild?.at === wildAt(area) ? nextWild.foes : wildFoes(area);
+  nextWild = null;
   const names = [...new Set(foes.map((f) => f.name))];
   await fight(foes, area, false, `${names.join('と ')}${names.length === 1 && foes.length > 1 ? 'たち' : ''}が あらわれた！`);
 }
@@ -1578,6 +1600,53 @@ async function bossJoins(area: Area): Promise<void> {
   await say(`${m.name}（Lv${m.level} +${m.plus}）が なかまに くわわった！${where === 'ranch' ? '（牧場へ おくられた）' : ''}`);
 }
 
+// A battle begins: diamonds close in on you from the edges; behind them the wild ones' pictures are got ready, and it opens.
+let curtain: { at: number; ms: number; color: string } | null = null;
+const CURTAIN_MS = 380, CURTAIN_BOSS_MS = 620;
+const CURTAIN_CELL = 48;
+async function drawCurtain(boss: boolean): Promise<void> {
+  const ms = boss ? CURTAIN_BOSS_MS : CURTAIN_MS;
+  sfx.encounter();
+  curtain = { at: performance.now(), ms, color: boss ? '#2a0408' : '#000' };
+  wakeFrame();
+  await new Promise((r) => setTimeout(r, ms + 20));
+}
+async function openCurtain(b: BattleScene): Promise<void> {
+  scene = 'battle';
+  await b.open();
+  curtain = null;
+  fade = 0;
+}
+function paintCurtain(time: number): void {
+  if (!curtain) return;
+  const W = canvas.width / view.k, H = canvas.height / view.k;
+  const p = (time - curtain.at) / curtain.ms;
+  ctx.fillStyle = curtain.color;
+  if (p >= 1) {
+    ctx.fillRect(0, 0, W, H);
+    // (only seen where the pictures take their time)
+    const wait = time - curtain.at - curtain.ms - 500;
+    ctx.fillStyle = '#c8c8d8';
+    if (wait > 0) for (let i = 0; i < 3; i++) {
+      ctx.globalAlpha = 0.25 + 0.75 * Math.max(0, Math.sin(wait / 160 - i * 0.9));
+      ctx.fillRect(W / 2 - 26 + i * 22, H / 2 - 4, 8, 8);
+    }
+    ctx.globalAlpha = 1;
+    return;
+  }
+  const far = Math.hypot(W / 2, H / 2), c = CURTAIN_CELL;
+  ctx.beginPath();
+  for (let y = c / 2; y < H + c; y += c) {
+    for (let x = c / 2; x < W + c; x += c) {
+      // (the outermost first)
+      const r = Math.max(0, Math.min(1, p * 2 - (1 - Math.min(1, Math.hypot(x - W / 2, y - H / 2) / far)))) * c * 1.02;
+      if (r <= 0) continue;
+      ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath();
+    }
+  }
+  ctx.fill();
+}
+
 async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intro: string, spar = false): Promise<string> {
   busy = true;
   held.clear();
@@ -1591,11 +1660,12 @@ async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intr
     busy = false;
     return 'none';
   }
+  await drawCurtain(boss);
   battle = new BattleScene(st.party, foes, area, boss, { items: st.items, take: (id) => takeItem(st, id) }, spar, map.floor);
   const sand = sandLeft();
   const each = turnSand(st.party);
   if (sand !== undefined) battle.sand = { left: sand, turn: each };
-  scene = 'battle';
+  await openCurtain(battle);
   const outcome = await battle.run(intro);
   useSand(battle.battle.turn * each);
   if (outcome === 'win') {
@@ -1669,6 +1739,7 @@ async function fight(foes: MonsterData[], area: Area | null, boss: boolean, intr
   stepsSinceFight = 0;
   save(st);
   busy = false;
+  setTimeout(lookAhead, 300);
   return outcome;
 }
 
@@ -1905,7 +1976,7 @@ let livelyAt = 0; // when something last moved
 function frameGap(time: number): number {
   const lively = (): number => { livelyAt = time; return 1000 / fps; };
   const rest = (): number => (time - livelyAt > REST_AFTER ? GAP_LONG_REST : GAP_REST);
-  if (fade > 0 || time - flashAt < 900) return lively();
+  if (fade > 0 || curtain || time - flashAt < 900) return lively();
   if (scene === 'battle' && battle) return battle.lively(time) || !uiBusy() ? lively() : rest();
   if (scene === 'field' && map) {
     if (player.t < 1) return lively();
@@ -1955,10 +2026,11 @@ function frame(time: number): void {
   } else if (scene === 'town' && town) {
     town.draw(ctx, time, st.party, st.ranch);
   } else if (scene === 'battle' && battle) {
-    battle.draw(ctx, time);
+    if (!curtain) battle.draw(ctx, time);
   } else if (scene === 'title') {
     drawTitle(time);
   }
+  paintCurtain(time);
   const fa = 1 - (time - flashAt) / 900;
   if (fa > 0) {
     ctx.fillStyle = `rgba(255,255,255,${Math.min(1, fa * 1.5)})`;

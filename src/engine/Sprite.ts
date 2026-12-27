@@ -1,5 +1,6 @@
 import { BATTLE_PIC, BATTLE_STAGE, FIELD_STAGE, HEADROOM, MARGIN, type Guard, type Picture, toCanvas, type Pose, type Turn, type Voxels, bendBody, turnHead, cellsExtent, composePose, inWideGrid, onStage, renderCells } from './Voxel';
 import { MODELS } from './Models';
+import { BULKS, EXTENTS } from './sizes';
 import { DRAGONS } from './Dragons';
 import { BEASTS } from './Beasts';
 import { BIRDS } from './Birds';
@@ -67,17 +68,20 @@ const spriteCache = new Map<string, HTMLCanvasElement>();
 
 // How much of the picture a model fills (its painted pixels, standing, seen from the front): the models were made
 // over time at rather different sizes, so a battle evens them out by this.
+// (Known beforehand, as are the extents below: to measure one takes a good part of a second. See sizes.ts.)
 const bulkCache = new Map<string, number>();
 export function bulk(name: string): number {
-  let v = bulkCache.get(name);
-  if (v === undefined) {
-    v = 0;
-    const s = getSprite(name, '#808080', { dx: 0, dy: 1 }, { kind: 'still' });
-    const d = s?.getContext('2d')?.getImageData(0, 0, s.width, s.height).data;
-    if (d) for (let i = 3; i < d.length; i += 4) if (d[i] > 0) v++;
-    bulkCache.set(name, v);
-  }
+  let v = BULKS[name] ?? bulkCache.get(name);
+  if (v === undefined) bulkCache.set(name, (v = measureBulk(name)));
   return v;
+}
+export function measureBulk(name: string): number {
+  const model = MODELS[name];
+  if (!model) return 0;
+  const d = onStage(roomFor('still'), () => renderCells(figureCells(model, 'still', 0), '#808080', { dx: 0, dy: 1 }, undefined, true)).data;
+  let n = 0;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+  return n;
 }
 
 // The faces of the big ones whose eyes are only a dot or two, or whose head is small: how much bigger the head is drawn,
@@ -126,24 +130,27 @@ function inBattle(name: string, m: Voxels, pose: Pose, facing: Facing, broad: nu
 // The painted part of a model's picture in battle, at rest, from the given side: its width and height (above the
 // ground's middle and below), how far its middle lies to the right of the picture's, and how far it reaches below the
 // ground's middle (what is nearer is lower).
-const extentCache = new Map<string, { w: number; h: number; off: number; low: number }>();
-export function extent(name: string, facing: Facing): { w: number; h: number; off: number; low: number } {
+export interface Extent { w: number; h: number; off: number; low: number }
+const extentCache = new Map<string, Extent>();
+export function extent(name: string, facing: Facing): Extent {
   const key = `${name}|${facing.dx},${facing.dy}`;
   let v = extentCache.get(key);
   if (!v) {
-    v = { w: 1, h: 1, off: 0, low: 0 };
-    if (MODELS[name]) {
-      v = inWideGrid(() => {
-        // (as far as it reaches while it breathes and flaps)
-        const at = [0, 4, 8].map((k) => battleCells(name, facing, 'idle', k, 1)).map((c) => onStage(BATTLE_STAGE, () => cellsExtent(c, facing)));
-        const x0 = Math.min(...at.map((e) => e.x0));
-        const x1 = Math.max(...at.map((e) => e.x1));
-        return { w: x1 - x0 + 2, h: Math.max(...at.map((e) => e.top)) - Math.min(...at.map((e) => e.bottom)) + 2, off: (x0 + x1) / 2, low: -Math.min(...at.map((e) => e.bottom)) };
-      });
-    }
+    const known = EXTENTS[key];
+    v = known ? { w: known[0], h: known[1], off: known[2], low: known[3] } : measureExtent(name, facing);
     extentCache.set(key, v);
   }
   return v;
+}
+export function measureExtent(name: string, facing: Facing): Extent {
+  if (!MODELS[name]) return { w: 1, h: 1, off: 0, low: 0 };
+  return inWideGrid(() => {
+    // (as far as it reaches while it breathes and flaps)
+    const at = [0, 4, 8].map((k) => battleCells(name, facing, 'idle', k, 1)).map((c) => onStage(BATTLE_STAGE, () => cellsExtent(c, facing)));
+    const x0 = Math.min(...at.map((e) => e.x0));
+    const x1 = Math.max(...at.map((e) => e.x1));
+    return { w: x1 - x0 + 2, h: Math.max(...at.map((e) => e.top)) - Math.min(...at.map((e) => e.bottom)) + 2, off: (x0 + x1) / 2, low: -Math.min(...at.map((e) => e.bottom)) };
+  });
 }
 
 // Whether a model walks on legs (or has a walk of its own); the rest hop along.
@@ -312,8 +319,9 @@ export function battlePicture(l: Look, kind: 'idle' | 'attack', frame: number): 
 }
 
 // They are drawn on the side (Fine.worker.ts, two of them where the machine has the cores), as a frame takes a tenth of
-// a second or more; until the first has come, and where that cannot be had, the plain picture is shown larger.
-type Set_ = { idle: Array<HTMLCanvasElement | undefined>; attack: Array<HTMLCanvasElement | undefined>; any: boolean; bytes: number };
+// a second or more; the battle's curtain stays shut until the first has come. Where that cannot be had, the plain picture is
+// shown larger.
+type Set_ = { idle: Array<HTMLCanvasElement | undefined>; attack: Array<HTMLCanvasElement | undefined>; any: boolean; bytes: number; full: boolean; asked: number; by?: Worker };
 const fineSets = new Map<string, Set_>();
 let workers: Worker[] | null = null;
 let turn = 0; // whose turn it is to be given a figure
@@ -353,18 +361,27 @@ export function startWorkers(): Worker[] {
   } catch { /* the plain ones will do */ }
   return workers;
 }
-function fineSet(l: Look): Set_ {
+// (`ahead`: only its first pictures, for a battle that may come)
+function fineSet(l: Look, ahead = false): Set_ {
   const key = lookKey(l);
   let set = fineSets.get(key);
   if (set) {
     fineSets.delete(key);
     fineSets.set(key, set); // (the last asked for, the last let go)
+    if (!ahead && !set.full) {
+      set.full = true;
+      set.asked = performance.now();
+      set.by?.postMessage({ key, look: l, battle: battleNo, ahead });
+    }
     return set;
   }
-  set = { idle: new Array(IDLE_FRAMES), attack: new Array(ATTACK_FRAMES), any: false, bytes: 0 };
+  set = { idle: new Array(IDLE_FRAMES), attack: new Array(ATTACK_FRAMES), any: false, bytes: 0, full: !ahead, asked: performance.now() };
   fineSets.set(key, set);
   const all = startWorkers();
-  if (all.length) all[turn++ % all.length].postMessage({ key, look: l, battle: battleNo });
+  if (all.length) {
+    set.by = all[turn++ % all.length];
+    set.by.postMessage({ key, look: l, battle: ahead ? battleNo + 0.5 : battleNo, ahead, anew: true });
+  }
   return set;
 }
 const nearest = (list: Array<HTMLCanvasElement | undefined>, at: number, round: boolean): HTMLCanvasElement | undefined => {
@@ -377,6 +394,15 @@ const nearest = (list: Array<HTMLCanvasElement | undefined>, at: number, round: 
   return undefined;
 };
 
+export function drawAhead(l: Look): void {
+  if (l.zoom > 1) fineSet(l, true);
+}
+// Whether there is a picture to show (or none will come).
+export function drawnYet(l: Look): boolean {
+  return l.zoom <= 1 || fineSet(l).any || !workers?.length;
+}
+const PATIENCE = 6000; // ms a picture may take; then the plain one is made here, though that holds up the game
+
 // (the picture's own zoom is its width over that of a plain one)
 export function battleSprite(l: Look, motion: Motion): HTMLCanvasElement | null {
   if (!MODELS[l.name]) return null;
@@ -386,6 +412,7 @@ export function battleSprite(l: Look, motion: Motion): HTMLCanvasElement | null 
     const set = fineSet(l);
     const c = set[kind][frame] ?? (set.any ? (kind === 'attack' ? nearest(set.attack, frame, false) : undefined) ?? nearest(set.idle, frame, true) : undefined);
     if (c) return c;
+    if (!set.any && workers?.length && performance.now() - set.asked < PATIENCE) return null;
     l = { ...l, zoom: 1 };
   }
   const key = `${lookKey(l)}${kind}${frame}`;

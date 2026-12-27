@@ -2,9 +2,10 @@ import { Battle, type Action, type Battler, type Hit, type Opening, type Outcome
 import { ITEMS, ITEM_ORDER } from './items';
 import { SKILLS, sizeOf, type Area, type Family, type Species } from './data';
 import { isBigBout } from './Arena';
+import { standOf } from './stand';
 import { boonAt } from './Outing';
 import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, healFull, maxLevel, skillsOf, speciesOf } from './Monster';
-import { type Look, battleSprite, newBattle, SPRITE_H, SPRITE_W, bulk, extent, getSprite, plainWidth, warm, warmBattle } from '../engine/Sprite';
+import { type Look, battleSprite, drawAhead, drawnYet, newBattle, SPRITE_H, SPRITE_W, bulk, extent, getSprite, plainWidth, warm, warmBattle } from '../engine/Sprite';
 import { view } from '../engine/View';
 import { BATTLE_PIC, MARGIN, paintedOf, placeOf } from '../engine/Voxel';
 import { hideMessage, menu, say, type MenuItem } from './Ui';
@@ -19,17 +20,12 @@ function sizeFix(sp: { model: string; rank: number }): number {
   return Math.max(0.72, Math.min(1.3, Math.pow(BULK_BY_RANK[Math.max(1, Math.min(5, sp.rank))] / a, 0.4)));
 }
 
-// A 大 or 特大 against you takes up the width of its places. A long one is seen from its side, one that is best known by
-// its face half turned; the rest are broad enough (or spread their wings) seen from the front. By species (a variant stands as its original does).
-const SIDEWAYS = new Set(['kirinbo', 'ushimoo', 'zoumaru', 'kabadon', 'yoroisai', 'manmon', 'tenrou', 'washijishi', 'sayamame', 'arinohaha', 'uparupa', 'azarashin', 'manbou',
-  'shiirakan', 'ookujira', 'kimera', 'mitsunoryu', 'stegoryu', 'yoroiryu', 'kameryu', 'hokakeryu', 'umitokage', 'hyouryu', 'honeryu', 'haryuu', 'moriryu',
-  'kodairyu', 'tirano', 'kazanryu', 'hoshiryu']);
-const HALF_TURNED = new Set(['oomukade', 'taiyou', 'umihebi', 'shachiou', 'kubinagaryu', 'mitsukubi', 'yuureisen', 'sufin', 'ryuunoko']);
 // How wide a 大 and a 特大 should be (two and three places of 220), between which lines the wild ones must fit (the window
 // above and the one below), and how many times as broad as it is a big one may be drawn to get there, by the way it stands.
 const BIG_WIDTH = [0, 0, 430, 650];
 const ON_THREAD = new Set(['bagworm', 'windchime', 'teruteru']);
 const MOST_PIXELS = 420000;
+const LONGEST_WAIT = 4000; // ms the curtain stays shut for the pictures at the most
 const CEILING = 170;
 const SILL = 392;
 const FLOOR = [0, 0, 380, 387];
@@ -103,6 +99,35 @@ function entryOf(sp: Species): Entry {
 }
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 
+// How large a big one is drawn (0: as a plain one), and how many times as broad.
+function buildOf(sp: Species): { scale: number; broad: number } {
+  const z = sizeOf(sp);
+  if (z < 2) return { scale: 0, broad: 1 };
+  const at = standOf(sp);
+  const { w, h, low } = extent(sp.model, at);
+  // (one that hovers must not rise into the window above)
+  const scale = Math.min(9, (FLOOR[z] - CEILING) / (h + Math.max(0, -low)), BIG_WIDTH[z] / w);
+  const most = BROADEST[at.dy === 0 ? 'side' : at.dx ? 'half' : 'front'];
+  return { scale, broad: Math.round(Math.max(1, Math.min(most, BIG_WIDTH[z] / (w * scale))) * 20) / 20 };
+}
+// (`lead`: the boss itself)
+function plainScale(sp: Species, lead: boolean): number {
+  const { h, low } = extent(sp.model, standOf(sp));
+  return Math.min((lead ? 3.2 : 2.2) * sizeFix(sp), (342 - CEILING) / (h - low));
+}
+// How a wild one is drawn: with as many pixels as the screen has for it (the largest a little fewer, for the memory's sake).
+function lookOf(sp: Species, lead: boolean): Look {
+  const { scale, broad } = buildOf(sp);
+  const facing = standOf(sp);
+  const { w, h } = extent(sp.model, facing);
+  const zoom = Math.max(1.3, Math.min((scale || plainScale(sp, lead)) * view.sharp, Math.sqrt(MOST_PIXELS / (w * broad * h))));
+  return { name: sp.model, color: sp.color, facing, tints: sp.tints, fx: sp.variant, broad, zoom: Math.round(zoom * 100) / 100 };
+}
+// Those that will be met next: their first pictures are drawn on the side while there is time.
+export function foresee(foes: MonsterData[], boss: boolean): void {
+  foes.forEach((m, i) => drawAhead(lookOf(speciesOf(m), boss && i === 0)));
+}
+
 export class BattleScene {
   readonly battle: Battle;
   private readonly area: Area | null;
@@ -153,8 +178,17 @@ export class BattleScene {
     music(bout ? 'arena' : boss && area ? `boss:${area.id}` : 'battle');
     this.status = document.createElement('div');
     this.status.className = 'win battle-status';
+    this.status.style.visibility = 'hidden'; // (until the curtain opens)
     document.getElementById('ui')!.appendChild(this.status);
     this.paintStatus();
+  }
+
+  // Behind the curtain: until there is a picture of each wild one (or it has taken too long), then it opens.
+  async open(): Promise<void> {
+    const until = performance.now() + LONGEST_WAIT;
+    while (performance.now() < until && !this.battle.enemies.every((b) => drawnYet(this.look(b)))) await wait(16);
+    this.startTime = performance.now();
+    this.status.style.visibility = '';
   }
 
   private kind(b: Battler): string {
@@ -168,39 +202,8 @@ export class BattleScene {
 
   // --- layout ---------------------------------------------------------------------------
 
-  // Which way a wild one stands: toward you, or, a long and big one, sideways: looking to the
-  // right, as the window of commands lies on the left.
-  private stance(b: Battler): { dx: number; dy: number } {
-    const { id, parent } = speciesOf(b.data);
-    const kind = parent ?? id;
-    if (sizeNo(b) < 2 || !(SIDEWAYS.has(kind) || HALF_TURNED.has(kind))) return { dx: 0, dy: 1 };
-    return { dx: 1, dy: SIDEWAYS.has(kind) ? 0 : 1 };
-  }
-
-  // How large a big one is drawn (0: as a plain one), and how many times as broad.
-  private build(b: Battler): { scale: number; broad: number } {
-    const z = sizeNo(b);
-    if (z < 2) return { scale: 0, broad: 1 };
-    const at = this.stance(b);
-    const { w, h, low } = extent(speciesOf(b.data).model, at);
-    // (one that hovers must not rise into the window above)
-    const scale = Math.min(9, (FLOOR[z] - CEILING) / (h + Math.max(0, -low)), BIG_WIDTH[z] / w);
-    const most = BROADEST[at.dy === 0 ? 'side' : at.dx ? 'half' : 'front'];
-    return { scale, broad: Math.round(Math.max(1, Math.min(most, BIG_WIDTH[z] / (w * scale))) * 20) / 20 };
-  }
-
-  // How a wild one is drawn: with as many pixels as the screen has for it (the largest a little fewer, for the memory's sake).
   private look(b: Battler): Look {
-    const sp = speciesOf(b.data);
-    const { scale, broad } = this.build(b);
-    const { w, h } = extent(sp.model, this.stance(b));
-    const zoom = Math.max(1.3, Math.min((scale || this.plainScale(b)) * view.sharp, Math.sqrt(MOST_PIXELS / (w * broad * h))));
-    return { name: sp.model, color: sp.color, facing: this.stance(b), tints: sp.tints, fx: sp.variant, broad, zoom: Math.round(zoom * 100) / 100 };
-  }
-  private plainScale(b: Battler): number {
-    const sp = speciesOf(b.data);
-    const { h, low } = extent(sp.model, this.stance(b));
-    return Math.min((this.battle.boss && b.index === 0 ? 3.2 : 2.2) * sizeFix(sp), (342 - CEILING) / (h - low));
+    return lookOf(speciesOf(b.data), this.battle.boss && b.index === 0);
   }
 
   private enemyX(b: Battler, W: number): number {
@@ -219,9 +222,9 @@ export class BattleScene {
   private enemyPos(b: Battler, W: number): { x: number; y: number; scale: number } {
     const sp = speciesOf(b.data);
     const z = sizeOf(sp);
-    const scale = z > 1 ? this.build(b).scale : this.plainScale(b);
+    const scale = z > 1 ? buildOf(sp).scale : plainScale(sp, this.battle.boss && b.index === 0);
     // (a big one's nearest part is at the line over the window below)
-    const y = z > 1 ? FLOOR[z] - Math.max(0, extent(sp.model, this.stance(b)).low) * scale : 342;
+    const y = z > 1 ? FLOOR[z] - Math.max(0, extent(sp.model, standOf(sp)).low) * scale : 342;
     return { x: this.enemyX(b, W), y, scale };
   }
 
@@ -816,7 +819,7 @@ export class BattleScene {
     }
     const p = this.posOf(b, canvas.width / view.k, canvas.height / view.k);
     const big = b.side === 'enemy' && sizeNo(b) > 1;
-    return { x: p.x, y: p.y - (big ? extent(speciesOf(b.data).model, this.stance(b)).h / 2 : 30) * p.scale };
+    return { x: p.x, y: p.y - (big ? extent(speciesOf(b.data).model, standOf(speciesOf(b.data))).h / 2 : 30) * p.scale };
   }
 
   private boxes = new Map<Battler, { el: HTMLDivElement; info: HTMLDivElement; port: HTMLCanvasElement; spr?: HTMLCanvasElement | null; falling?: number; white?: boolean }>();
@@ -1261,8 +1264,7 @@ export class BattleScene {
   // --- the whole battle -----------------------------------------------------------------------
 
   async run(intro: string): Promise<Outcome> {
-    sfx.encounter();
-    await wait(450);
+    await wait(300);
     await say(intro);
     for (;;) {
       hideMessage();
