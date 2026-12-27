@@ -1,6 +1,7 @@
-import { BATTLE_PIC, BATTLE_STAGE, FIELD_STAGE, HEADROOM, MARGIN, type Guard, type Picture, toCanvas, type Pose, type Turn, type Voxels, bendBody, turnHead, twistNeck, cellsExtent, composePose, inWideGrid, onStage, renderCells } from './Voxel';
+import { BATTLE_PIC, BATTLE_STAGE, FIELD_STAGE, HEADROOM, MARGIN, type Guard, type Picture, toCanvas, type Pose, type Turn, type Voxels, bendBody, turnHead, cellsExtent, composePose, inWideGrid, onStage, renderCells } from './Voxel';
 import { MODELS } from './Models';
 import { DRAGONS } from './Dragons';
+import { BEASTS } from './Beasts';
 import { type Facing, parseHex } from './Color';
 import { renderSmooth } from './Smooth';
 import { stanceOf, styleOf } from './Stance';
@@ -79,11 +80,7 @@ export function bulk(name: string): number {
 // The faces of the big ones whose eyes are only a dot or two, or whose head is small: how much bigger the head is drawn,
 // and larger eyes with pupils that look at you (the right one's inner edge and lower edge, its size, its color).
 const FACES: Record<string, { size?: number; eyes?: [x: number, z: number, size: number, color: string] }> = {
-  hippo: { eyes: [1.3, 9.6, 1.2, 'w'] },
-  elephant: { eyes: [1.7, 11.2, 1, 'w'] },
-  mammoth: { eyes: [2, 12.6, 1, 'w'] },
   peapod: { eyes: [0.5, 6.6, 1.2, 'w'] },
-  rhino: { size: 1.15, eyes: [1.5, 7.2, 1, 'k'] },
   termitequeen: { size: 1.3, eyes: [0.5, 5.6, 1.1, 'w'] },
   griffin: { size: 1.15 },
 };
@@ -99,14 +96,13 @@ function drawFace(name: string, m: Voxels): void {
 
 // A big one stands sideways (or half turned) and looks at you all the same: its head turned on its joint, or, where the
 // head is of one piece with the neck or the body, the neck twisted or the body bent. (In plain cubes: 2 to a unit.)
-const SNOUTED = new Set(Object.keys(DRAGONS));
+const SNOUTED = new Set([...Object.keys(DRAGONS), ...Object.keys(BEASTS)]);
 function lookAtYou(name: string, m: Voxels, facing: Facing, broad: number): Turn | null {
   if (!broad || facing.dx !== 1) return null;
   const side = facing.dy === 0;
   // (a long snout is seen best from a little aside)
   const angle = SNOUTED.has(name) ? (side ? 0.95 : 0.35) : side ? 1.45 : 0.75;
   switch (name) {
-    case 'giraffe': return twistNeck(/^neck$/, 0, -7, 28, 35, angle);
     case 'whale': return bendBody(/./, 4, 14, 1.45);
     case 'sunfish': return bendBody(/./, 0, 8, 1.2);
     case 'coelacanth': return bendBody(/./, 2, 9, 1.3);

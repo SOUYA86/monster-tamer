@@ -25,8 +25,11 @@ const STYLES: Record<string, Style> = {
   hannya: 'sway', seaotter: 'sway', orca: 'sway', narwhal: 'wings', plesio: 'sway', walrus: 'sway', // (some in a pool of their own)
   starfish: 'claws', trumpeter: 'claws', domehead: 'claws', werebeast: 'claws', tenome: 'claws', lobster: 'claws',
   silverknight: 'guard', lizardman: 'guard', blackknight: 'loom', nurari: 'guard', faceless: 'guard',
-  sumotoad: 'loom', gorilla: 'loom', treant: 'loom', seamonk: 'loom', wall: 'loom', boulder: 'loom', lavagolem: 'loom', blockgolem: 'loom', troll: 'loom', minotaur: 'loom', cyclops: 'loom', genie: 'loom', golem: 'loom', machina: 'loom', berserker: 'loom', dungeonlord: 'loom',
-  rafflesia: 'face', flatfish: 'face', manta: 'face', crocodile: 'coil', giraffe: 'stomp', trex: 'low', // (the giants)
+  sumotoad: 'loom', treant: 'loom', seamonk: 'loom', wall: 'loom', boulder: 'loom', lavagolem: 'loom', blockgolem: 'loom', troll: 'loom', minotaur: 'loom', cyclops: 'loom', genie: 'loom', golem: 'loom', machina: 'loom', berserker: 'loom', dungeonlord: 'loom',
+  rafflesia: 'face', flatfish: 'face', manta: 'face', crocodile: 'coil', trex: 'low', // (the giants)
+  thief: 'guard', nightrat: 'guard', leaper: 'loom', bear: 'loom', panda: 'proud', snowape: 'proud', gorilla: 'lord', monkey: 'proud', lemur: 'proud', squirrel: 'proud', tanuki: 'proud', raccoon: 'proud', kangaroo: 'guard', mole: 'proud', sloth: 'none', koala: 'none', // (the beasts)
+  giraffe: 'stomp', camel: 'stomp', elephant: 'stomp', mammoth: 'stomp', hippo: 'stomp', rhino: 'stomp', cow: 'pounce', stag: 'pounce', moondeer: 'lord', ram: 'stomp', boar: 'pounce', pig: 'pounce',
+  moonwolf: 'pounce', skywolf: 'pounce', sabertiger: 'pounce', lion: 'stomp', dog: 'pounce', fox: 'lord', skunk: 'lord', tapir: 'lord', toad: 'lord', hedgehog: 'pounce', bombrat: 'pounce', armadillo: 'lord', anteater: 'stomp', capybara: 'lord', rabbit: 'lord',
   samurai: 'strike', endking: 'loom', headless: 'strike', mermaid: 'spell', kaguya: 'spell',
 };
 
