@@ -2,6 +2,9 @@ import { BATTLE_PIC, BATTLE_STAGE, FIELD_STAGE, HEADROOM, MARGIN, type Guard, ty
 import { MODELS } from './Models';
 import { DRAGONS } from './Dragons';
 import { BEASTS } from './Beasts';
+import { BIRDS } from './Birds';
+import { BUGS } from './Bugs';
+import { FIENDS } from './Fiends';
 import { type Facing, parseHex } from './Color';
 import { renderSmooth } from './Smooth';
 import { stanceOf, styleOf } from './Stance';
@@ -80,9 +83,6 @@ export function bulk(name: string): number {
 // The faces of the big ones whose eyes are only a dot or two, or whose head is small: how much bigger the head is drawn,
 // and larger eyes with pupils that look at you (the right one's inner edge and lower edge, its size, its color).
 const FACES: Record<string, { size?: number; eyes?: [x: number, z: number, size: number, color: string] }> = {
-  peapod: { eyes: [0.5, 6.6, 1.2, 'w'] },
-  termitequeen: { size: 1.3, eyes: [0.5, 5.6, 1.1, 'w'] },
-  griffin: { size: 1.15 },
 };
 function drawFace(name: string, m: Voxels): void {
   const eyes = FACES[name]?.eyes;
@@ -96,17 +96,16 @@ function drawFace(name: string, m: Voxels): void {
 
 // A big one stands sideways (or half turned) and looks at you all the same: its head turned on its joint, or, where the
 // head is of one piece with the neck or the body, the neck twisted or the body bent. (In plain cubes: 2 to a unit.)
-const SNOUTED = new Set([...Object.keys(DRAGONS), ...Object.keys(BEASTS)]);
+const SNOUTED = new Set([DRAGONS, BEASTS, BIRDS, BUGS, FIENDS].flatMap((r) => Object.keys(r)));
 function lookAtYou(name: string, m: Voxels, facing: Facing, broad: number): Turn | null {
   if (!broad || facing.dx !== 1) return null;
   const side = facing.dy === 0;
   // (a long snout is seen best from a little aside)
   const angle = SNOUTED.has(name) ? (side ? 0.95 : 0.35) : side ? 1.45 : 0.75;
   switch (name) {
-    case 'whale': return bendBody(/./, 4, 14, 1.45);
-    case 'sunfish': return bendBody(/./, 0, 8, 1.2);
-    case 'coelacanth': return bendBody(/./, 2, 9, 1.3);
-    case 'peapod': return bendBody(/./, 0, 10, 1.2);
+    case 'whale': return bendBody(/./, 4, 14, 0.8);
+    case 'sunfish': return bendBody(/./, 0, 8, 1.0);
+    case 'coelacanth': return bendBody(/./, 2, 9, 0.75);
     default: {
       const head = m.parts.find((p) => p.name === 'head');
       return head ? turnHead(/^(head|jaw|trunk|ear\..|sun)$/, m.shape().find((p) => p.name === 'head')!.pivot.map((v) => v * 2) as [number, number, number], angle, side ? 2 : 1, 1, Math.pow(broad, 0.5), FACES[name]?.size) : null;

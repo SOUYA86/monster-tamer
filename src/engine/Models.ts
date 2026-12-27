@@ -15,6 +15,15 @@ import { NEW_MODELS_12 } from './NewModels12';
 import { NEW_MODELS_13 } from './NewModels13';
 import { DRAGONS } from './Dragons';
 import { BEASTS } from './Beasts';
+import { BIRDS } from './Birds';
+import { BUGS } from './Bugs';
+import { FISH } from './Fish';
+import { FIENDS } from './Fiends';
+import { SPIRITS } from './Spirits';
+import { BLOBS } from './Blobs';
+import { PLANTS } from './Plants';
+import { THINGS3D } from './Things';
+import { REST } from './Rest';
 
 function trunkProfile(g = 0, z0 = 6.6, stout = 0): Array<[number, number, number]> {
   const rows: Array<[number, number, number]> = [
@@ -2171,4 +2180,13 @@ export const MODELS: Record<string, Voxels> = {
   mimic: MIMIC,
   ...DRAGONS, // (the last: in place of the older ones)
   ...BEASTS,
+  ...BIRDS,
+  ...BUGS,
+  ...FISH,
+  ...FIENDS,
+  ...SPIRITS,
+  ...BLOBS,
+  ...PLANTS,
+  ...THINGS3D,
+  ...REST,
 };

@@ -445,7 +445,7 @@ export class Voxels {
     for (let q = b.k0; q <= b.k1; q++) for (let j = b.j0; j <= b.j1; j++) for (let i = b.i0; i <= b.i1; i++) {
       const n = this.index(i, j, q);
       const was = part.cells[n];
-      if (was) part.cells[n] = f(((i + 0.5 - HALF_X) * s) / k, (j + 0.5 - HALF_Y) / k, (q + 0.5) / k, String.fromCharCode(was)).charCodeAt(0);
+      if (was) { const c = f(((i + 0.5 - HALF_X) * s) / k, (j + 0.5 - HALF_Y) / k, (q + 0.5) / k, String.fromCharCode(was)); part.cells[n] = c === '.' ? 0 : c.charCodeAt(0); }
     }
     this.merged = null;
   }
@@ -552,11 +552,14 @@ export class Voxels {
     z *= this.scale * RES;
     w *= RES;
     h *= RES;
+    // (eyes and spots are round, where the cubes are fine enough for it)
+    const round = RES > PLAIN && w >= RES && h >= RES && w <= RES * 5 && h <= RES * 5;
     const one = (left: number): void => {
       for (let a = 0; a < w; a++) {
         for (let b = 0; b < h; b++) {
           const i = Math.floor(left + a + HALF_X);
           const k = Math.floor(z + b);
+          if (round && ((a + 0.5) / w * 2 - 1) ** 2 + ((b + 0.5) / h * 2 - 1) ** 2 > 1.12) continue;
           if (i < 0 || i >= NX || k < 0 || k >= NZ) continue;
           for (let j = 0; j < NY; j++) {
             const owner = this.parts.find((p) => p.cells[this.index(i, j, k)]);

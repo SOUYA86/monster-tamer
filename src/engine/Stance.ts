@@ -23,14 +23,18 @@ const LUMP: Style[] = ['coil', 'sway'];
 const STYLES: Record<string, Style> = {
   nautilus: 'tilt', swordfish: 'sway', dolphin: 'sway', kiwi: 'sway', gecko: 'tilt', knighthead: 'tilt',
   hannya: 'sway', seaotter: 'sway', orca: 'sway', narwhal: 'wings', plesio: 'sway', walrus: 'sway', // (some in a pool of their own)
-  starfish: 'claws', trumpeter: 'claws', domehead: 'claws', werebeast: 'claws', tenome: 'claws', lobster: 'claws',
-  silverknight: 'guard', lizardman: 'guard', blackknight: 'loom', nurari: 'guard', faceless: 'guard',
-  sumotoad: 'loom', treant: 'loom', seamonk: 'loom', wall: 'loom', boulder: 'loom', lavagolem: 'loom', blockgolem: 'loom', troll: 'loom', minotaur: 'loom', cyclops: 'loom', genie: 'loom', golem: 'loom', machina: 'loom', berserker: 'loom', dungeonlord: 'loom',
-  rafflesia: 'face', flatfish: 'face', manta: 'face', crocodile: 'coil', trex: 'low', // (the giants)
+  starfish: 'claws', trumpeter: 'claws', domehead: 'claws', lobster: 'claws',
+  blackknight: 'loom', 
+  sumotoad: 'loom', seamonk: 'loom', wall: 'loom', troll: 'loom', berserker: 'loom', 
+  flatfish: 'face', manta: 'face', crocodile: 'coil', trex: 'low', // (the giants)
   thief: 'guard', nightrat: 'guard', leaper: 'loom', bear: 'loom', panda: 'proud', snowape: 'proud', gorilla: 'lord', monkey: 'proud', lemur: 'proud', squirrel: 'proud', tanuki: 'proud', raccoon: 'proud', kangaroo: 'guard', mole: 'proud', sloth: 'none', koala: 'none', // (the beasts)
   giraffe: 'stomp', camel: 'stomp', elephant: 'stomp', mammoth: 'stomp', hippo: 'stomp', rhino: 'stomp', cow: 'pounce', stag: 'pounce', moondeer: 'lord', ram: 'stomp', boar: 'pounce', pig: 'pounce',
   moonwolf: 'pounce', skywolf: 'pounce', sabertiger: 'pounce', lion: 'stomp', dog: 'pounce', fox: 'lord', skunk: 'lord', tapir: 'lord', toad: 'lord', hedgehog: 'pounce', bombrat: 'pounce', armadillo: 'lord', anteater: 'stomp', capybara: 'lord', rabbit: 'lord',
-  samurai: 'strike', endking: 'loom', headless: 'strike', mermaid: 'spell', kaguya: 'spell',
+  mantis: 'lord', scorpion: 'lord', ant: 'proud', stagbeetle: 'pounce', hercules: 'pounce', antlion: 'lord', diver: 'pounce', scarab: 'lord', trilobite: 'lord', spider: 'lord', pillbug: 'pounce', caterpillar: 'lord', weevil: 'pounce', // (the insects)
+  skeleton: 'proud', headless: 'proud', tenome: 'proud', yukionna: 'proud', nurari: 'proud', voidshade: 'loom', konaki: 'proud', reaper: 'proud', wraith: 'proud', mummy: 'loom', tengu: 'proud', thunderoni: 'proud', stalker: 'low', summoner: 'proud', faceless: 'proud', vampire: 'loom', earthshaper: 'loom', werebeast: 'loom', warmonk: 'proud', minotaur: 'proud', sunderer: 'proud', lamia: 'proud', illusionist: 'proud', centaur: 'lord', cyclops: 'proud', faun: 'proud', beakdoctor: 'proud', fortune: 'proud', lizardman: 'proud', beamer: 'proud', pirate: 'proud', genie: 'proud', dungeonlord: 'proud', // (the fiends)
+  mushroom: 'proud', frostcap: 'proud', miasma: 'proud', sapling: 'proud', acorn: 'proud', clover: 'proud', pinecone: 'proud', dandelion: 'proud', tulip: 'proud', carrot: 'proud', eggplant: 'proud', tomato: 'proud', strawberry: 'proud', plant: 'proud', flytrap: 'proud', cactus: 'proud', mandrake: 'proud', sunflower: 'proud', palm: 'proud', pineapple: 'proud', chili: 'proud', corn: 'proud', watermelon: 'proud', daikon: 'proud', asagao: 'proud', pumpkin: 'proud', pitcher: 'proud', stump: 'proud', willow: 'proud', thornknot: 'proud', treant: 'loom', rose: 'proud', rafflesia: 'loom', crystalflower: 'proud', mudslime: 'loom', tar: 'loom', // (what grows)
+  giantskull: 'none', imp: 'proud', scarecrow: 'proud', gnome: 'proud', clown: 'proud', shadowblade: 'proud', silverknight: 'proud', gobemperor: 'proud', sumochick: 'proud', sealord: 'proud', sandal: 'proud', snowchild: 'proud', lostone: 'proud', teruteru: 'proud', oneeye: 'proud', ghost: 'proud', cloth: 'proud', zashikiko: 'proud', doll: 'proud', kaguya: 'proud', coral: 'proud', kakinosei: 'proud', sakura: 'proud', candle: 'proud', pot: 'proud', snowman: 'proud', gears: 'proud', mailbox: 'proud', throneward: 'proud', tinrobot: 'proud', hourglass: 'proud', lighthouse: 'proud', umbrella: 'proud', magnet: 'proud', golem: 'loom', boulder: 'loom', lavagolem: 'loom', machina: 'loom', blockgolem: 'loom', // (things and small spirits)
+  samurai: 'strike', endking: 'loom', mermaid: 'spell', 
 };
 
 // Things: up on an edge.
