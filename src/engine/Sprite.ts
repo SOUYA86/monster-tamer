@@ -124,7 +124,7 @@ function inBattle(name: string, m: Voxels, pose: Pose, facing: Facing, broad: nu
   const key = `${name}|${w.toFixed(2)}|${facing.dx}`;
   let guard = guards.get(key);
   if (guard === undefined) guards.set(key, (guard = stanceOf(m, styleOf(name, m), Math.min(1.12, w), facing.dx !== 0)));
-  return composePose(m, pose, lookAtYou(name, m, facing, broad), guard, BATTLE_STAGE);
+  return composePose(m, pose, lookAtYou(name, m, facing, broad), guard, BATTLE_STAGE, facing);
 }
 
 // The painted part of a model's picture in battle, at rest, from the given side: its width and height (above the

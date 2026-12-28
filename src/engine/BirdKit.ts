@@ -16,7 +16,7 @@ export function glare(m: Voxels, x: number, y: number, z: number, r: number, eye
   const l = Math.hypot(1, out), ox = out / l, oy = -1 / l;
   m.sym(() => {
     m.ell(x, y, z, r, r, r * 0.95, eye);
-    m.ell(x + ox * r * 0.78, y + oy * r * 0.78, z - 0.06 * r, r * (0.36 + 0.14 * out), r * 0.42, r * 0.58, pupil);
+    m.ell(x + ox * r * 0.78, y + oy * r * 0.78, z - 0.06 * r, r * (0.36 + 0.14 * out), r * 0.42, r * 0.58, pupil, true);
     if (brow) m.spine([[x - 0.95 * r + ox * r * 0.6, y - 0.95 * r + ox * r * 0.5, z + 0.5 * r, 0.3 * r, 0.28 * r], [x + 0.25 * r + ox * r * 0.3, y - 0.8 * r + ox * r * 0.5, z + 1.05 * r, 0.42 * r, 0.36 * r], [x + 0.95 * r, y + 0.1 * r + ox * r * 0.5, z + 1.15 * r, 0.24 * r, 0.24 * r]], brow);
   });
 }

@@ -123,11 +123,16 @@ export function course(pts: Knot[], each = 1.1): Knot[] {
   return out;
 }
 
+// An eye whose pupil is not drawn but put, frame by frame, where it looks at the viewer (see Voxels.gazing and
+// composePose): the ball and its color, which way it looks by itself, and the pupil's color and size (as parts of the ball's).
+interface Eye { c: Vec3; r: Vec3; ball: number; ahead: Vec3; pupil: number; w: number; h: number; iris?: { mat: number; w: number; h: number } }
+
 interface Part {
   name: string;
   pivot: Vec3;
   cells: Uint8Array;
   blocks?: Uint8Array;
+  eyes?: Eye[];
   // Bounds of the filled cells, in cell indices (inclusive); null if empty.
   bounds: { i0: number; i1: number; j0: number; j1: number; k0: number; k1: number } | null;
 }
@@ -165,7 +170,10 @@ export class Voxels {
   wide(more?: (m: Voxels) => void): Voxels {
     const key = `${RES}${more ? '+' : ''}`;
     let twin = this.twins.get(key);
-    if (!twin) this.twins.set(key, (twin = new Voxels((m) => { this.source?.(m); more?.(m); })));
+    if (!twin) {
+      this.twins.set(key, (twin = new Voxels((m) => { this.source?.(m); more?.(m); })));
+      twin.gazing = !!more;
+    }
     return twin;
   }
   // Lets go of the one of the finest cubes (some tens of megabytes).
@@ -274,10 +282,50 @@ export class Voxels {
     if (this.mirroring && x !== 0) draw(-x * sign);
   }
 
-  // An ellipsoid centered at (cx, cy, cz) with the given radii.
-  ell(cx: number, cy: number, cz: number, rx: number, ry: number, rz: number, mat: string): void {
+  // While true (the model for a battle), a pupil is not drawn: what there is of the eye is kept in its part's `eyes`.
+  // A pupil is known by what it is: a small black ball set into the front of the larger, bright one just drawn.
+  private gazing = false;
+  private balls: Array<{ c: Vec3; r: Vec3; mat: string; part: Part }> = [];
+  readonly pupils: string[] = []; // (what was taken for one, for the tools)
+  private takenForPupil(c: Vec3, r: Vec3, mat: string, sure: boolean): boolean {
+    if (mat === 'k' || sure) {
+      for (let q = this.balls.length - 1; q >= 0; q--) {
+        const b = this.balls[q];
+        if (sure && q < this.balls.length - 1) break;
+        if (b.part !== this.current || b.mat === 'k') continue;
+        const d = [0, 1, 2].map((i) => (c[i] - b.c[i]) / b.r[i]) as Vec3, far = Math.hypot(...d);
+        const w = r[0] / b.r[0], h = r[2] / b.r[2];
+        if (far < 0.35 || far > 1.45 || d[1] > -0.25 || (!sure && (w < 0.2 || w > 0.55 || h < 0.45 || h > 0.95))) continue;
+        // (an iris, itself set into a white ball: it goes round with the pupil, and what was drawn of it turns white)
+        const o = this.balls[q - 1], t = !sure && o && o.part === b.part && o.mat === 'w' ? [0, 1, 2].map((i) => (b.c[i] - o.c[i]) / o.r[i]) as Vec3 : null;
+        const iw = t ? b.r[0] / o.r[0] : 0, ih = t ? b.r[2] / o.r[2] : 0;
+        if (t && t[1] < -0.2 && Math.hypot(...t) < 1.45 && iw > 0.3 && iw < 0.85) {
+          this.each(b.c[0], (ox) => this.fill(ox - b.r[0], ox + b.r[0], b.c[1] - b.r[1], b.c[1] + b.r[1], b.c[2] - b.r[2], b.c[2] + b.r[2], 0, (x, y, z) => ((x - ox) / b.r[0]) ** 2 + ((y - b.c[1]) / b.r[1]) ** 2 + ((z - b.c[2]) / b.r[2]) ** 2 <= 1, 'w'));
+          const l = Math.hypot(...t), big = (s: number): Eye => ({ c: [o.c[0] * s + HALF_X, o.c[1] + HALF_Y, o.c[2]], r: o.r, ball: 119, ahead: [(t[0] / l) * s, t[1] / l, t[2] / l], pupil: mat.charCodeAt(0), w: (r[0] / o.r[0]) * 1.05, h: (r[2] / o.r[2]) * 1.05, iris: { mat: b.mat.charCodeAt(0), w: iw * 1.02, h: ih * 1.02 } });
+          const s = this.flipped ? -1 : 1;
+          (this.current.eyes ??= []).push(big(s));
+          if (this.mirroring && c[0] !== 0) this.current.eyes.push(big(-s));
+          this.pupils.push(`${this.current.name} iris ${b.mat} ${iw.toFixed(2)} x ${ih.toFixed(2)}`);
+          return true;
+        }
+        const eye = (s: number): Eye => ({ c: [b.c[0] * s + HALF_X, b.c[1] + HALF_Y, b.c[2]], r: b.r, ball: b.mat.charCodeAt(0), ahead: [(d[0] / far) * s, d[1] / far, d[2] / far], pupil: mat.charCodeAt(0), w: Math.min(0.72, Math.max(0.34, w * 1.1)), h: Math.min(0.78, Math.max(0.36, h * 1.05)) });
+        const s = this.flipped ? -1 : 1;
+        (this.current.eyes ??= []).push(eye(s));
+        if (this.mirroring && c[0] !== 0) this.current.eyes.push(eye(-s));
+        this.pupils.push(`${this.current.name} ${b.mat} ball ${b.r.map((v) => (v / RES).toFixed(1))} pupil ${w.toFixed(2)} x ${h.toFixed(2)} at ${d.map((v) => v.toFixed(2))}`);
+        return true;
+      }
+    }
+    this.balls.push({ c, r, mat, part: this.current });
+    if (this.balls.length > 3) this.balls.shift();
+    return false;
+  }
+
+  // An ellipsoid centered at (cx, cy, cz) with the given radii. (`pupil`: it is one, though it is not black.)
+  ell(cx: number, cy: number, cz: number, rx: number, ry: number, rz: number, mat: string, pupil = false): void {
     const k = this.scale * RES;
     [cx, cy, cz, rx, ry, rz] = [cx * k, cy * k, cz * k, rx * k, ry * k, rz * k];
+    if (this.gazing && this.takenForPupil([cx, cy, cz], [rx, ry, rz], mat, pupil)) return;
     this.each(cx, (ox) =>
       this.fill(ox - rx, ox + rx, cy - ry, cy + ry, cz - rz, cz + rz, 0, (x, y, z) => ((x - ox) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2 <= 1, mat),
     );
@@ -792,12 +840,26 @@ export interface Guard {
   back: (p: Vec3) => void; // (moves the point given)
 }
 
+const unit = (v: Vec3): Vec3 => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+// Moves `p` nearer to the point that `back` brings to `aim` (it brings `p` itself to `at`); false when it is there.
+function solve(back: (p: Vec3) => Vec3, p: Vec3, at: Vec3, aim: Vec3): boolean {
+  const e = [aim[0] - at[0], aim[1] - at[1], aim[2] - at[2]];
+  if (Math.hypot(...e) < 0.05) return false;
+  const [a, b, c] = [0, 1, 2].map((i) => { const q: Vec3 = [...p]; q[i] += 1; const t = back(q); return [t[0] - at[0], t[1] - at[1], t[2] - at[2]]; });
+  const det = (u: number[], v: number[], w: number[]): number => u[0] * (v[1] * w[2] - v[2] * w[1]) - v[0] * (u[1] * w[2] - u[2] * w[1]) + w[0] * (u[1] * v[2] - u[2] * v[1]);
+  const n = det(a, b, c);
+  if (Math.abs(n) < 1e-3) return false;
+  p[0] += det(e, b, c) / n; p[1] += det(a, e, c) / n; p[2] += det(a, b, e) / n;
+  return true;
+}
+
 // Merges a model's parts, each moved by its entry in `pose` (and everything by
 // the '*' entry), into one grid. Later parts overwrite earlier ones where they
 // overlap.
 // With `turn`, some of the parts are turned aside after that (a head toward the viewer): see Turn. With `guard`, the
-// figure takes up a stance over all this: see Guard. `staged`: into a roomier grid (see onStage).
-export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null, guard: Guard | null = null, staged: Stage | null = null): Uint8Array {
+// figure takes up a stance over all this: see Guard. `watched`: the side a battle's camera sees it from, which is where its
+// eyes look, however the head is held. `staged`: into a roomier grid (see onStage).
+export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null, guard: Guard | null = null, staged: Stage | null = null, watched: Facing | null = null): Uint8Array {
   const global = xform(pose['*'], [0, 0, 0]);
   if (!staged && !turn && !guard && !global && model.parts.every((p) => !xform(pose[p.name], p.pivot))) return model.rest;
 
@@ -876,6 +938,42 @@ export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null,
       p[1] += HALF_Y;
       return p;
     };
+    const looks = watched && part.eyes ? part.eyes.map((e) => {
+      // Where the eye is in the posed figure: found by its parts' motions, and set right by the way back.
+      let p: Vec3 = [e.c[0] - HALF_X, e.c[1] - HALF_Y, e.c[2]];
+      if (local) p = forward(local, p);
+      if (joint) p = forward(joint, p);
+      if (turned) { const f = p.map((v) => v * F) as Vec3, [a, b] = turned.reach(f, f); p = a.map((v, i) => ((v + b[i]) / 2) * G) as Vec3; }
+      if (global) p = forward(global, p);
+      if (guard) p = guard.forward(p.map((v) => v * F) as Vec3).map((v) => v * G) as Vec3;
+      p = [p[0] + MX, p[1] + MY, p[2] + low];
+      const back = (v: Vec3): Vec3 => [...from(v[0], v[1], v[2])];
+      for (let q = 0; q < 6; q++) { const at = back(p); if (!solve(back, p, at, e.c)) break; }
+      // The way from there to the camera, as the head has it.
+      const yaw = Math.atan2(-Math.sign(watched.dy), Math.sign(watched.dx)) + Math.PI / 2, D = NEARBY * RES, away = -D * Math.cos(LOW);
+      const to: Vec3 = [Math.sin(yaw) * away + MX - p[0], Math.cos(yaw) * away + MY - p[1], AIM * RES + D * Math.sin(LOW) + low - p[2]];
+      const l = Math.hypot(...to), here = back(p), there = back([p[0] + to[0] / l, p[1] + to[1] / l, p[2] + to[2] / l]);
+      let d = unit([0, 1, 2].map((i) => (there[i] - here[i]) / e.r[i]) as Vec3);
+      // (no further round than the eye lies open)
+      const cos = d[0] * e.ahead[0] + d[1] * e.ahead[1] + d[2] * e.ahead[2], most = 1.15;
+      if (Math.acos(Math.max(-1, Math.min(1, cos))) > most) {
+        const side = unit([0, 1, 2].map((i) => d[i] - cos * e.ahead[i]) as Vec3);
+        d = [0, 1, 2].map((i) => e.ahead[i] * Math.cos(most) + side[i] * Math.sin(most)) as Vec3;
+      }
+      const across = unit([-d[1], d[0], 0]);
+      return { e, d, across, up: [across[1] * d[2], -across[0] * d[2], across[0] * d[1] - across[1] * d[0]] as Vec3 };
+    }) : null;
+    const seen = (mat: number, x: number, y: number, z: number): number => {
+      for (const { e, d, across, up } of looks!) {
+        if (mat !== e.ball) continue;
+        const a = (x - e.c[0]) / e.r[0], b = (y - e.c[1]) / e.r[1], c = (z - e.c[2]) / e.r[2], l = Math.hypot(a, b, c);
+        if (l > (e.iris ? 1.6 : 1.15) || l < 0.4 || a * d[0] + b * d[1] + c * d[2] < 0) continue;
+        const u = (a * across[0] + b * across[1]) / l, v = (a * up[0] + b * up[1] + c * up[2]) / l;
+        if ((u / e.w) ** 2 + (v / e.h) ** 2 <= 1) return e.pupil;
+        if (e.iris && (u / e.iris.w) ** 2 + (v / e.iris.h) ** 2 <= 1) return e.iris.mat;
+      }
+      return mat;
+    };
     if (RES === PLAIN) {
       for (let k = k0; k <= k1; k++) {
         for (let j = j0; j <= j1; j++) {
@@ -886,7 +984,7 @@ export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null,
             const sk = Math.floor(p[2]);
             if (si < 0 || sj < 0 || sk < 0 || si >= NX || sj >= NY || sk >= NZ) continue;
             const mat = part.cells[(sk * NY + sj) * NX + si];
-            if (mat) out[(k * OY + j) * OX + i] = mat;
+            if (mat) out[(k * OY + j) * OX + i] = looks ? seen(mat, p[0], p[1], p[2]) : mat;
           }
         }
       }
@@ -923,7 +1021,7 @@ export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null,
             const sk = Math.floor(z + az * du + bz * dv + cz * dw);
             if (si < 0 || sj < 0 || sk < 0 || si >= NX || sj >= NY || sk >= NZ) continue;
             const mat = part.cells[(sk * NY + sj) * NX + si];
-            if (mat) out[((k + w) * OY + j + v) * OX + i + u] = mat;
+            if (mat) out[((k + w) * OY + j + v) * OX + i + u] = looks ? seen(mat, si + 0.5, sj + 0.5, sk + 0.5) : mat;
           }
         }
       }
