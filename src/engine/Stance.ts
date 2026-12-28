@@ -102,7 +102,7 @@ export function stanceOf(m: Voxels, style: Style, w: number, turned: boolean): G
   // The hand with something in it (or the right one) does the main thing; the body is turned so that the other leads.
   const armed: 'L' | 'R' = count(`${limb}.L`) > count(`${limb}.R`) * 1.12 ? 'L' : 'R';
   const s = armed === 'R' ? 1 : -1;
-  let yaw = 0, twist = 0, leanX = 0, leanY = 0, sway = 0, head = 0.85, nod = 0, cock = 0.1;
+  let yaw = 0, twist = 0, leanX = 0, leanY = 0, sway = 0, head = 0.97, nod = 0, cock = 0.1;
   // How much taller than at rest, how much its foot spreads, and how far it is off the ground.
   let tall = 1, flare = 0, hop = 0;
   const tilt: Array<[V, number]> = [];
@@ -170,7 +170,7 @@ export function stanceOf(m: Voxels, style: Style, w: number, turned: boolean): G
     // (up on its hind legs)
     case 'rear': paws(0.7, 0.55, 0.3, 0.6); yaw = 0.55; tilt.push([X, -0.75]); tiltAt = [0, all.hi[1] * 0.6, 0]; nod = -0.35; tail(0.5, 0.5); wings([0.8, 0.3, 0.9], 1.1); break;
     // (a step forward, one forefoot lifted, the chest up)
-    case 'lord': paws(0.12, 0.12, 0.08, 0.3); yaw = by.has('wing.R') ? 0.42 : by.has('leg.R') ? 0.7 : 0.25; twist = 0.12; tilt.push([X, by.has('hind.R') ? -0.1 : 0]); tiltAt = [0, all.hi[1] * 0.4, 0]; head = 0.55; tail(-0.05, 0.12); break;
+    case 'lord': paws(0.12, 0.12, 0.08, 0.3); yaw = by.has('wing.R') ? 0.42 : by.has('leg.R') ? 0.7 : 0.25; twist = 0.12; tilt.push([X, by.has('hind.R') ? -0.1 : 0]); tiltAt = [0, all.hi[1] * 0.4, 0]; head = 0.88; tail(-0.05, 0.12); break;
     // (the wings thrown up and wide, the breast toward you)
     case 'wings': wings([0.85, -0.1, 0.8], 2); legs(0.4, 0.7); yaw = 0.4; twist = 0.25; leanY = 2.6; leanX = -1.8; tall = 1.08; nod = -0.05; cock = 0.18; tail(-0.5, 0.45); break;
     // (banking in a dive)
@@ -191,6 +191,8 @@ export function stanceOf(m: Voxels, style: Style, w: number, turned: boolean): G
   if (style === 'wings' && face && face.mid[2] < 11) leanY = 0;
   // (a giant's weight shows in it: it does not come so far off the ground)
   if (turned) { for (const t of tilt) t[1] *= t[0] === X ? 0.6 : 0.3; yaw = 0; twist *= 0.4; head = 0; cock = 0; }
+  // (where the face is on the body itself, that turns less aside, or the face would)
+  else if (!face) { yaw *= 0.55; twist *= 0.55; }
   yaw *= s; twist *= s; leanX *= s; sway *= s; cock *= s;
 
   // The head keeps looking at you, however the body is turned; what sits on it goes along.

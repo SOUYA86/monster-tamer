@@ -105,14 +105,16 @@ function lookAtYou(name: string, m: Voxels, facing: Facing, broad: number): Turn
   if (!broad || facing.dx !== 1) return null;
   const side = facing.dy === 0;
   // (a long snout is seen best from a little aside)
-  const angle = SNOUTED.has(name) ? (side ? 0.95 : 0.35) : side ? 1.45 : 0.75;
+  const angle = SNOUTED.has(name) ? (side ? (name in DRAGONS ? 1.5 : 1.3) : 0.65) : side ? 1.45 : 0.75;
   switch (name) {
-    case 'whale': return bendBody(/./, 4, 14, 0.8);
-    case 'sunfish': return bendBody(/./, 0, 8, 1.0);
-    case 'coelacanth': return bendBody(/./, 2, 9, 0.75);
+    case 'whale': return bendBody(/./, 4, 14, 0.85);
+    case 'sunfish': return bendBody(/./, 0, 8, 1.15);
+    case 'coelacanth': return bendBody(/./, 2, 9, 0.88);
+    // (three heads, each of one piece with its neck)
+    case 'hydra': return turnHead(/^neck\./, m.shape().find((p) => p.name === 'neck.C')!.pivot.map((v) => v * 2) as [number, number, number], 0.28, 0, 0, 1);
     default: {
       const head = m.parts.find((p) => p.name === 'head');
-      return head ? turnHead(/^(head|jaw|trunk|ear\..|sun)$/, m.shape().find((p) => p.name === 'head')!.pivot.map((v) => v * 2) as [number, number, number], angle, side ? 2 : 1, 1, Math.pow(broad, 0.5), FACES[name]?.size) : null;
+      return head ? turnHead(/^(head|jaw|trunk|ear\..|sun)$/, m.shape().find((p) => p.name === 'head')!.pivot.map((v) => v * 2) as [number, number, number], angle, side ? 2 : 1, 1, broad, (FACES[name]?.size ?? 1) * Math.pow(broad, 0.28)) : null;
     }
   }
 }

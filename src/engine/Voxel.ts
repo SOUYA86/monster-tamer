@@ -125,7 +125,7 @@ export function course(pts: Knot[], each = 1.1): Knot[] {
 
 // An eye whose pupil is not drawn but put, frame by frame, where it looks at the viewer (see Voxels.gazing and
 // composePose): the ball and its color, which way it looks by itself, and the pupil's color and size (as parts of the ball's).
-interface Eye { c: Vec3; r: Vec3; ball: number; ahead: Vec3; pupil: number; w: number; h: number; iris?: { mat: number; w: number; h: number } }
+interface Eye { c: Vec3; r: Vec3; ball: number; ahead: Vec3; pupil: number; w: number; h: number; iris?: { mat: number; w: number; h: number }; open?: Vec3[] }
 
 interface Part {
   name: string;
@@ -308,7 +308,8 @@ export class Voxels {
           this.pupils.push(`${this.current.name} iris ${b.mat} ${iw.toFixed(2)} x ${ih.toFixed(2)}`);
           return true;
         }
-        const eye = (s: number): Eye => ({ c: [b.c[0] * s + HALF_X, b.c[1] + HALF_Y, b.c[2]], r: b.r, ball: b.mat.charCodeAt(0), ahead: [(d[0] / far) * s, d[1] / far, d[2] / far], pupil: mat.charCodeAt(0), w: Math.min(0.72, Math.max(0.34, w * 1.1)), h: Math.min(0.78, Math.max(0.36, h * 1.05)) });
+        // (in a small eye it is broader for its size: less than a few cubes would be lost in the smoothing)
+        const eye = (s: number): Eye => ({ c: [b.c[0] * s + HALF_X, b.c[1] + HALF_Y, b.c[2]], r: b.r, ball: b.mat.charCodeAt(0), ahead: [(d[0] / far) * s, d[1] / far, d[2] / far], pupil: mat.charCodeAt(0), w: Math.min(0.72, Math.max(0.34, w * 1.1, Math.min(0.6, 1.6 / b.r[0]))), h: Math.min(0.78, Math.max(0.36, h * 1.05)) });
         const s = this.flipped ? -1 : 1;
         (this.current.eyes ??= []).push(eye(s));
         if (this.mirroring && c[0] !== 0) this.current.eyes.push(eye(-s));
@@ -853,6 +854,54 @@ function solve(back: (p: Vec3) => Vec3, p: Vec3, at: Vec3, aim: Vec3): boolean {
   return true;
 }
 
+// The directions in which a pupil would be seen whole: where the ball is neither sunk in the head nor under a brow.
+function openOf(part: Part, e: Eye): Vec3[] {
+  const N = 500, all: Vec3[] = [], bare: boolean[] = [];
+  const cell = (d: Vec3, far: number, more: number): number => {
+    const [x, y, z] = [0, 1, 2].map((i) => Math.floor(e.c[i] + d[i] * (e.r[i] * far + more)));
+    return x < 0 || y < 0 || z < 0 || x >= NX || y >= NY || z >= NZ ? 0 : part.cells[(z * NY + y) * NX + x];
+  };
+  for (let i = 0; i < N; i++) {
+    const z = 1 - (2 * i + 1) / N, r = Math.sqrt(1 - z * z), a = i * 2.39996;
+    const d: Vec3 = [Math.cos(a) * r, Math.sin(a) * r, z], over = cell(d, 1.05, 1);
+    all.push(d);
+    bare.push(cell(d, 0.85, 0) === e.ball && (!over || over === e.ball));
+  }
+  // (how much of what is about each of them is bare)
+  const share = all.map((d, i) => {
+    if (!bare[i]) return 0;
+    let n = 0, m = 0;
+    all.forEach((q, k) => { if (d[0] * q[0] + d[1] * q[1] + d[2] * q[2] > 0.9) { n++; if (bare[k]) m++; } });
+    return m / n;
+  });
+  const best = Math.max(...share);
+  return best ? all.filter((_, i) => share[i] >= Math.min(0.75, best * 0.9)) : [e.ahead];
+}
+// Those of them that nothing else of the head (the snout, a cheek) hides from who looks from the direction `to`.
+function inSight(part: Part, e: Eye, open: Vec3[], to: Vec3): Vec3[] {
+  const seen = open.filter((q) => {
+    const p = [0, 1, 2].map((i) => e.c[i] + q[i] * e.r[i] * 1.02);
+    if ((q[0] * to[0]) / e.r[0] + (q[1] * to[1]) / e.r[1] + (q[2] * to[2]) / e.r[2] <= 0) return false;
+    for (let t = 1; t < 9 * RES; t++) {
+      const x = Math.floor(p[0] + to[0] * t), y = Math.floor(p[1] + to[1] * t), z = Math.floor(p[2] + to[2] * t);
+      if (x < 0 || y < 0 || z < 0 || x >= NX || y >= NY || z >= NZ) break;
+      const mat = part.cells[(z * NY + y) * NX + x];
+      if (mat && mat !== e.ball) return false;
+    }
+    return true;
+  });
+  // (those at the very edge of what is seen are left out, if there are others)
+  const inner = seen.filter((q) => { let n = 0; for (const o of open) if (q[0] * o[0] + q[1] * o[1] + q[2] * o[2] > 0.93 && !seen.includes(o)) n++; return n < 2; });
+  return inner.length ? inner : seen.length ? seen : open;
+}
+// The one of them nearest to `d` (a mean of those about there, so that it glides as the head moves).
+function nearest(open: Vec3[], d: Vec3): Vec3 {
+  const at: Vec3 = [0, 0, 0];
+  const dots = open.map((q) => q[0] * d[0] + q[1] * d[1] + q[2] * d[2]), top = Math.max(...dots);
+  open.forEach((q, i) => { const w = Math.exp((dots[i] - top) * 30); at[0] += q[0] * w; at[1] += q[1] * w; at[2] += q[2] * w; });
+  return unit(at);
+}
+
 // Merges a model's parts, each moved by its entry in `pose` (and everything by
 // the '*' entry), into one grid. Later parts overwrite earlier ones where they
 // overlap.
@@ -953,13 +1002,7 @@ export function composePose(model: Voxels, pose: Pose, turn: Turn | null = null,
       const yaw = Math.atan2(-Math.sign(watched.dy), Math.sign(watched.dx)) + Math.PI / 2, D = NEARBY * RES, away = -D * Math.cos(LOW);
       const to: Vec3 = [Math.sin(yaw) * away + MX - p[0], Math.cos(yaw) * away + MY - p[1], AIM * RES + D * Math.sin(LOW) + low - p[2]];
       const l = Math.hypot(...to), here = back(p), there = back([p[0] + to[0] / l, p[1] + to[1] / l, p[2] + to[2] / l]);
-      let d = unit([0, 1, 2].map((i) => (there[i] - here[i]) / e.r[i]) as Vec3);
-      // (no further round than the eye lies open)
-      const cos = d[0] * e.ahead[0] + d[1] * e.ahead[1] + d[2] * e.ahead[2], most = 1.15;
-      if (Math.acos(Math.max(-1, Math.min(1, cos))) > most) {
-        const side = unit([0, 1, 2].map((i) => d[i] - cos * e.ahead[i]) as Vec3);
-        d = [0, 1, 2].map((i) => e.ahead[i] * Math.cos(most) + side[i] * Math.sin(most)) as Vec3;
-      }
+      const d = nearest(inSight(part, e, e.open ??= openOf(part, e), unit([0, 1, 2].map((i) => there[i] - here[i]) as Vec3)), unit([0, 1, 2].map((i) => (there[i] - here[i]) / e.r[i]) as Vec3));
       const across = unit([-d[1], d[0], 0]);
       return { e, d, across, up: [across[1] * d[2], -across[0] * d[2], across[0] * d[1] - across[1] * d[0]] as Vec3 };
     }) : null;
