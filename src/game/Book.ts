@@ -1,7 +1,7 @@
 import { AREAS, FAMILY_NAME, FAMILY_RECIPES, LEARN, SIZE_NAME, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, STAT_NAME, TRAITS, TRAIT_EVOLVE, VARIANT_BY_ID, kitMax, needOf, rumorOf, sizeOf, speciesSet, type Species, type StatKey } from './data';
 import { statsOf } from './Monster';
 import { type GameState, isOpen } from './State';
-import { figureOf } from './BattleScene';
+import { figureOf } from './figure';
 import { type Motion, battleSprite, newBattle } from '../engine/Sprite';
 import { holdKeys, panel } from './Ui';
 import { menuSound } from './Sfx';

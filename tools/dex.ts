@@ -1,7 +1,9 @@
 // The monster list page (tools/dex.html): built from the game's own data and voxel models.
 // Bundled by tools/build-dex.mjs into one inline script; not part of the game.
 import { AREAS, ELEMENT_NAME, FAMILY_NAME, FAMILY_RECIPES, SECRETS, SKILLS, SKILL_EVOLVE, SPECIES, SPECIES_BY_ID, SPECIES_RECIPES, needOf, TRAITS, TRAIT_EVOLVE, VARIANTS, SIZE_MULT, SIZE_NAME, kitMax, sizeOf, LEARN, STAT_NAME as LSTAT, resistOf, speciesSet, type Element, type Family, type Species } from '../src/game/data';
-import { fitSprite, getSprite } from '../src/engine/Sprite';
+import { type Motion, battleSprite, fitSprite, getSprite, newBattle, workersFrom } from '../src/engine/Sprite';
+import { figureOf } from '../src/game/figure';
+import { view } from '../src/engine/View';
 
 const EL: Record<Element, string> = ELEMENT_NAME;
 const STAT_KEYS = ['hp', 'mp', 'atk', 'def', 'agi', 'wis'] as const;
@@ -58,6 +60,56 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
   c.style.setProperty('--k', String(k));
 }
 
+// As it stands in battle: its picture in the sheets made by tools/build-pics.py (16 to a sheet, in the order of the list).
+function show(el: HTMLElement, sp: Species): void {
+  const n = no.get(sp.id)! - 1, at = n % 16;
+  el.style.backgroundImage = `url(pics/b${n >> 4}.webp)`;
+  el.style.backgroundPosition = `${((at % 4) / 3) * 100}% ${((at >> 2) / 3) * 100}%`;
+}
+let inBattle = true;
+try { inBattle = localStorage.getItem('dex-look') !== 'map'; } catch { /* as at first */ }
+
+// Moving, as in battle: drawn here by the game's own hand, on the side (dex.worker.js).
+workersFrom(() => new Worker('dex.worker.js'));
+view.sharp = Math.max(1, Math.min(2, (window.devicePixelRatio || 1) * 0.9));
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+let timer = 0, blowAt = -1e9;
+function play(c: HTMLCanvasElement, wait: HTMLElement, sp: Species): void {
+  clearTimeout(timer);
+  blowAt = -1e9;
+  newBattle();
+  const look = figureOf(sp), since = performance.now(), ctx = c.getContext('2d')!;
+  let box: { x: number; y: number; w: number; h: number } | null = null;
+  const draw = (): void => {
+    if (!c.isConnected || !dlg().open) return;
+    const now = performance.now(), blow = (now - blowAt) / 520;
+    timer = window.setTimeout(draw, blow < 1 ? 40 : 80);
+    if (document.hidden || now - since < 160) return;
+    const motion: Motion = blow < 1 ? { kind: 'attack', progress: Math.max(0, blow) } : { kind: 'idle', time: still.matches ? 0 : now - since };
+    const pic = battleSprite(look, motion);
+    if (!pic) return;
+    if (!box) { box = boundsOf(pic); wait.hidden = true; }
+    const dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(c.clientWidth * dpr), H = Math.round(c.clientHeight * dpr);
+    if (!W || !H) return;
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const k = Math.min((W * 0.8) / box.w, (H * 0.76) / box.h);
+    ctx.clearRect(0, 0, W, H);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(pic, W / 2 - (box.x + box.w / 2) * k, H * 0.93 - (box.y + box.h) * k, pic.width * k, pic.height * k);
+  };
+  draw();
+}
+const dlg = () => $<HTMLDialogElement>('dlg');
+function boundsOf(pic: HTMLCanvasElement): { x: number; y: number; w: number; h: number } {
+  const { width: W, height: H } = pic;
+  const d = pic.getContext('2d')!.getImageData(0, 0, W, H).data;
+  let x0 = W, x1 = 0, y0 = H, y1 = 0;
+  for (let y = 0, i = 3; y < H; y++) for (let x = 0; x < W; x++, i += 4) if (d[i] > 60) {
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = y;
+  }
+  return x1 < x0 ? { x: 0, y: 0, w: W, h: H } : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
 // --- the list ------------------------------------------------------------------------------
 {
   const fam = $<HTMLSelectElement>('fam');
@@ -77,16 +129,18 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
   const grid = $('grid');
   const io = new IntersectionObserver((ents) => {
     for (const e of ents) if (e.isIntersecting) {
-      const c = e.target as HTMLCanvasElement;
-      paint(c, SPECIES_BY_ID[c.dataset.id!]);
+      const c = e.target as HTMLElement, sp = SPECIES_BY_ID[c.dataset.id!];
+      if (c instanceof HTMLCanvasElement) paint(c, sp);
+      else show(c, sp);
       io.unobserve(c);
     }
   }, { rootMargin: '300px' });
 
+  let list: Species[] = [];
   const render = () => {
     const q = $<HTMLInputElement>('q').value.trim();
     const f = fam.value, v = vsel.value, r = $<HTMLSelectElement>('rank').value, sort = $<HTMLSelectElement>('sort').value, z = $<HTMLSelectElement>('size').value;
-    let list = SPECIES.filter((sp) =>
+    list = SPECIES.filter((sp) =>
       (!q || sp.name.includes(q) || (sp.parent && SPECIES_BY_ID[sp.parent].name.includes(q)) || sp.skills.some(([, id]) => SKILLS[id].name.includes(q))) &&
       (!f || sp.family === f) &&
       (!v || (v === 'base' ? !sp.variant : sp.variant === v)) &&
@@ -95,9 +149,10 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
     if (sort !== 'no') list = [...list].sort((a, b) => (sort === 'rank' ? b.rank - a.rank : stat(b, sort as 'hp') - stat(a, sort as 'hp')) || no.get(a.id)! - no.get(b.id)!);
     $('count').textContent = String(list.length);
     grid.innerHTML = list.length
-      ? list.map((sp) => `<button class="card" data-id="${sp.id}"><span class="no">No.${no.get(sp.id)}</span><canvas data-id="${sp.id}"></canvas><b>${esc(sp.name)}</b><span class="st">${stars(sp.rank)}${sp.rare ? ` ${RARE[sp.rare]}` : ''}</span><span class="meta">${famName(sp.family)} ${tag(sp)}${sizeTag(sp)}</span></button>`).join('')
+      ? list.map((sp) => `<button class="card" data-id="${sp.id}"><span class="no">No.${no.get(sp.id)}</span>${inBattle ? `<span class="pic" data-id="${sp.id}"></span>` : `<canvas data-id="${sp.id}"></canvas>`}<b>${esc(sp.name)}</b><span class="st">${stars(sp.rank)}${sp.rare ? ` ${RARE[sp.rare]}` : ''}</span><span class="meta">${famName(sp.family)} ${tag(sp)}${sizeTag(sp)}</span></button>`).join('')
       : '<p class="empty">条件に あう モンスターは いません。</p>';
-    grid.querySelectorAll('canvas').forEach((c) => io.observe(c));
+    io.disconnect();
+    grid.querySelectorAll('canvas, .pic').forEach((c) => io.observe(c));
   };
   for (const id of ['q', 'fam', 'var', 'rank', 'size', 'sort']) $(id).addEventListener('input', render);
   $('reset').addEventListener('click', () => {
@@ -106,11 +161,27 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
     $<HTMLSelectElement>('sort').value = 'no';
     render();
   });
+  const looks = document.querySelectorAll<HTMLButtonElement>('#look button');
+  const mark = () => looks.forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.look === 'battle') === inBattle)));
+  looks.forEach((b) => b.addEventListener('click', () => {
+    inBattle = b.dataset.look === 'battle';
+    try { localStorage.setItem('dex-look', inBattle ? 'battle' : 'map'); } catch { /* not kept, then */ }
+    mark();
+    render();
+  }));
+  mark();
   render();
 
   // --- the detail -------------------------------------------------------------------------
   const dlg = $<HTMLDialogElement>('dlg');
+  let at = '';
+  // (to the one before or after it in the list as it is now)
+  const leaf = (d: number) => {
+    const i = list.findIndex((s) => s.id === at);
+    if (list.length) open(list[i < 0 ? 0 : (i + d + list.length) % list.length].id);
+  };
   const open = (id: string) => {
+    at = id;
     const sp = SPECIES_BY_ID[id];
     const forms = SPECIES.filter((s) => s.id !== sp.id && (s.parent === (sp.parent ?? sp.id) || s.id === sp.parent));
     $('dbody').innerHTML = `
@@ -123,6 +194,8 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
           <p class="meta">${famName(sp.family)} ${tag(sp)}${sizeOf(sp) > 1 ? ` <span class="vt" style="--vc:#a04a28;color:#fff">${SIZE_NAME[sizeOf(sp)]}・${sizeOf(sp)}枠</span>` : ''} ${elems(sp)}</p>
         </div>
       </div>
+      <div class="stage"><canvas id="fight" role="img" aria-label="${esc(sp.name)}の 戦闘中の すがた"></canvas><span id="wait">描いています…</span></div>
+      <div class="keys"><button class="btn" type="button" data-leaf="-1">◀ まえ</button><button class="btn" type="button" data-blow>攻撃の うごき</button><button class="btn" type="button" data-leaf="1">つぎ ▶</button></div>
       <p class="desc">${esc(sp.desc)}</p>
       <h3>Lv1の 能力</h3>
       <div class="bars">${STAT_KEYS.map((k) => `<span>${STAT_NAME[k]}</span><div><i style="width:${(stat(sp, k) / max[k]) * 100}%"></i></div><b>${stat(sp, k)}</b>`).join('')}</div>
@@ -146,7 +219,8 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
     paint($('dspr') as HTMLCanvasElement, sp);
     $('dbody').querySelectorAll<HTMLCanvasElement>('.forms canvas').forEach((c) => paint(c, SPECIES_BY_ID[c.dataset.id!]));
     if (!dlg.open) dlg.showModal();
-    $('dbody').scrollTop = 0;
+    dlg.scrollTop = 0;
+    play($<HTMLCanvasElement>('fight'), $('wait'), sp);
   };
   grid.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('.card');
@@ -157,8 +231,10 @@ function paint(c: HTMLCanvasElement, sp: Species): void {
     if (c) open(c.dataset.id!);
   });
   $('dbody').addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('.forms button');
-    if (b) open(b.dataset.id!);
+    const b = (e.target as HTMLElement).closest<HTMLElement>('button');
+    if (b?.dataset.id) open(b.dataset.id);
+    else if (b?.dataset.leaf) { const d = b.dataset.leaf; leaf(+d); $('dbody').querySelector<HTMLElement>(`[data-leaf="${d}"]`)?.focus({ preventScroll: true }); }
+    else if (b) blowAt = performance.now();
   });
   $('close').addEventListener('click', () => dlg.close());
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });

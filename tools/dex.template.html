@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>モンスター一覧</title>
-<meta name="claude:search" content="A browsable list of every monster in an original monster-taming RPG: 752 species (419 originals, most with one elemental form), each drawn as a small voxel sprite. Filter by family, rank and elemental form, search by name or skill, and open a card to see stats, skills, where it lives and how to breed it. Like a creature encyclopedia or bestiary in a retro Japanese RPG.">
+<meta name="claude:search" content="A browsable list of every monster in an original monster-taming RPG: 752 species (419 originals, most with one elemental form), each shown as it stands in battle or as its small map sprite. Filter by family, rank and elemental form, search by name or skill, and open a card to see it move and attack as in battle, with stats, skills, where it lives and how to breed it. Like a creature encyclopedia or bestiary in a retro Japanese RPG.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
 <style>
@@ -80,13 +80,23 @@ ul{margin:0;padding:0;list-style:none}
 footer{color:var(--dim);font-size:13px;text-align:center;padding:0 16px 32px}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 @media (max-width:600px){.count{margin-left:0;width:100%}#grid{grid-template-columns:repeat(auto-fill,minmax(108px,1fr))}.card canvas{width:76px}#dspr{width:104px}h2{font-size:26px}}
+.stage{background:linear-gradient(#8fb4cc 58%,#5f7f4c 58%,#48653b)}
+.pic{width:100%;aspect-ratio:280/240;border-radius:5px;background:#7f9fae no-repeat 0 0/400% 400%;box-shadow:inset 0 -20px 24px -12px #4a6a3c}
+#look{display:flex}
+#look button{border-radius:0;color:var(--dim);border-color:#3a4580}
+#look button:first-child{border-radius:6px 0 0 6px;border-right:0}#look button:last-child{border-radius:0 6px 6px 0}
+#look button[aria-pressed=true]{background:var(--gold);color:#101428;border-color:var(--gold)}
+.stage{position:relative;margin:14px 0 8px;border-radius:8px;overflow:hidden}
+#fight{display:block;width:100%;aspect-ratio:16/10}
+#wait{position:absolute;inset:0;display:grid;place-items:center;color:#101428;font-size:15px}#wait[hidden]{display:none}
+.keys{display:grid;grid-template-columns:1fr 1.5fr 1fr;gap:8px}.keys .btn{padding:0 4px}
 </style>
 </head>
 <body>
 <header class="band">
   <div class="in">
     <h1>モンスター一覧</h1>
-    <p class="lead">ぜんぶで <b id="total">752</b> 種。原種 <b id="nbase">419</b> 種と、炎・雪・雷・毒・闇・光・鋼・巨・風の どれかを まとった 変種 <b id="nvar">333</b> 種。カードを えらぶと 能力・特技・体質・すみか・配合が 見られます。</p>
+    <p class="lead">ぜんぶで <b id="total">752</b> 種。原種 <b id="nbase">419</b> 種と、炎・雪・雷・毒・闇・光・鋼・巨・風の どれかを まとった 変種 <b id="nvar">333</b> 種。カードを えらぶと 能力・特技・体質・すみか・配合と、戦闘中の うごきが 見られます。</p>
     <div id="hero" aria-label="原種の モンスターたち"></div>
   </div>
 </header>
@@ -98,6 +108,7 @@ footer{color:var(--dim);font-size:13px;text-align:center;padding:0 16px 32px}
     <select id="rank" aria-label="ランク"><option value="">すべての★</option><option value="1">★1</option><option value="2">★2</option><option value="3">★3</option><option value="4">★4</option><option value="5">★5</option><option value="rare">配合だけの レア</option></select>
     <select id="size" aria-label="サイズ"><option value="">すべてのサイズ</option><option value="1">通常（1枠）</option><option value="2">大（2枠）</option><option value="3">特大（3枠）</option></select>
     <select id="sort" aria-label="並びかえ"><option value="no">図鑑順</option><option value="rank">ランク順</option><option value="hp">HP順</option><option value="atk">攻撃順</option><option value="def">守備順</option><option value="agi">素早さ順</option><option value="wis">賢さ順</option></select>
+    <span id="look" role="group" aria-label="見た目"><button class="btn" type="button" data-look="battle">戦闘中</button><button class="btn" type="button" data-look="map">マップ</button></span>
     <button id="reset" class="btn" type="button">リセット</button>
     <span class="count"><b id="count">752</b> 種を表示中</span>
   </div>

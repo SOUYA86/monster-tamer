@@ -334,6 +334,11 @@ export function newBattle(): void {
   battleNo++;
 }
 const lookKey = (l: Look): string => JSON.stringify([l.name, l.color, l.facing.dx, l.facing.dy, l.tints ?? 0, l.fx ?? 0, l.broad, l.zoom]);
+// (the list page, which is one bundled script, has a file of its own for them)
+let makeWorker = (): Worker => new Worker(new URL('./Fine.worker.ts', import.meta.url), { type: 'module' });
+export function workersFrom(make: () => Worker): void {
+  makeWorker = make;
+}
 // (started before the first battle, so that it need not wait for them)
 export function startWorkers(): Worker[] {
   if (workers) return workers;
@@ -341,7 +346,7 @@ export function startWorkers(): Worker[] {
   try {
     const n = (navigator.hardwareConcurrency ?? 2) >= 4 ? 2 : 1;
     for (let i = 0; i < n; i++) {
-      const w = new Worker(new URL('./Fine.worker.ts', import.meta.url), { type: 'module' });
+      const w = makeWorker();
       w.onmessage = (e: MessageEvent<{ key: string; kind: 'idle' | 'attack'; frame: number; pic: Picture }>) => {
         const s = fineSets.get(e.data.key);
         if (!s) return;

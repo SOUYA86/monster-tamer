@@ -3,33 +3,17 @@ import { ITEMS, ITEM_ORDER } from './items';
 import { SKILLS, sizeOf, type Area, type Family, type Species } from './data';
 import { isBigBout } from './Arena';
 import { standOf } from './stand';
+import { CEILING, FLOOR, SILL, buildOf, lookOf, plainScale } from './figure';
 import { boonAt } from './Outing';
 import { type MonsterData, TACTIC_NAME, type Tactic, gainExp, healFull, maxLevel, skillsOf, speciesOf } from './Monster';
-import { type Look, battleSprite, drawAhead, drawnYet, newBattle, SPRITE_H, SPRITE_W, bulk, extent, getSprite, plainWidth, warm, warmBattle } from '../engine/Sprite';
+import { type Look, battleSprite, drawAhead, drawnYet, newBattle, SPRITE_H, SPRITE_W, extent, getSprite, plainWidth, warm, warmBattle } from '../engine/Sprite';
 import { view } from '../engine/View';
 import { BATTLE_PIC, MARGIN, paintedOf, placeOf } from '../engine/Voxel';
 import { hideMessage, menu, say, type MenuItem } from './Ui';
 import { kindOf, music, play as playSound, prepareCries, sfx } from './Sfx';
 
-// How big a wild monster of each rank looks (in painted pixels of its plain sprite), to even out the models' sizes:
-// a rare one stands bigger than a common one, whatever size its model was made at.
-const BULK_BY_RANK = [0, 520, 600, 700, 860, 1100];
-function sizeFix(sp: { model: string; rank: number }): number {
-  const a = bulk(sp.model);
-  if (!a) return 1;
-  return Math.max(0.72, Math.min(1.3, Math.pow(BULK_BY_RANK[Math.max(1, Math.min(5, sp.rank))] / a, 0.4)));
-}
-
-// How wide a 大 and a 特大 should be (two and three places of 220), between which lines the wild ones must fit (the window
-// above and the one below), and how many times as broad as it is a big one may be drawn to get there, by the way it stands.
-const BIG_WIDTH = [0, 0, 430, 650];
 const ON_THREAD = new Set(['bagworm', 'windchime', 'teruteru']);
-const MOST_PIXELS = 420000;
 const LONGEST_WAIT = 4000; // ms the curtain stays shut for the pictures at the most
-const CEILING = 170;
-const SILL = 392;
-const FLOOR = [0, 0, 380, 387];
-const BROADEST = { side: 1.6, half: 1.5, front: 1.45 };
 const sizeNo = (b: Battler): number => sizeOf(speciesOf(b.data));
 
 const EL_COLOR: Record<string, string> = { fire: '#ff7030', ice: '#a0e0ff', bolt: '#fff060', wind: '#90f0b8', earth: '#c89858', dark: '#9050d8', heal: '#fff0c0' };
@@ -99,37 +83,10 @@ function entryOf(sp: Species): Entry {
 }
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 
-// How large a big one is drawn (0: as a plain one), and how many times as broad.
-function buildOf(sp: Species): { scale: number; broad: number } {
-  const z = sizeOf(sp);
-  if (z < 2) return { scale: 0, broad: 1 };
-  const at = standOf(sp);
-  const { w, h, low } = extent(sp.model, at);
-  // (one that hovers must not rise into the window above)
-  const scale = Math.min(9, (FLOOR[z] - CEILING) / (h + Math.max(0, -low)), BIG_WIDTH[z] / w);
-  const most = BROADEST[at.dy === 0 ? 'side' : at.dx ? 'half' : 'front'];
-  return { scale, broad: Math.round(Math.max(1, Math.min(most, BIG_WIDTH[z] / (w * scale))) * 20) / 20 };
-}
-// (`lead`: the boss itself)
-function plainScale(sp: Species, lead: boolean): number {
-  const { h, low } = extent(sp.model, standOf(sp));
-  return Math.min((lead ? 3.2 : 2.2) * sizeFix(sp), (342 - CEILING) / (h - low));
-}
-// How a wild one is drawn: with as many pixels as the screen has for it (the largest a little fewer, for the memory's sake).
-function lookOf(sp: Species, lead: boolean): Look {
-  const { scale, broad } = buildOf(sp);
-  const facing = standOf(sp);
-  const { w, h } = extent(sp.model, facing);
-  const zoom = Math.max(1.3, Math.min((scale || plainScale(sp, lead)) * view.sharp, Math.sqrt(MOST_PIXELS / (w * broad * h))));
-  return { name: sp.model, color: sp.color, facing, tints: sp.tints, fx: sp.variant, broad, zoom: Math.round(zoom * 100) / 100 };
-}
 // Those that will be met next: their first pictures are drawn on the side while there is time.
 export function foresee(foes: MonsterData[], boss: boolean): void {
   foes.forEach((m, i) => drawAhead(lookOf(speciesOf(m), boss && i === 0)));
 }
-
-// As it would stand in battle (for the book).
-export const figureOf = (sp: Species): Look => lookOf(sp, false);
 
 export class BattleScene {
   readonly battle: Battle;
